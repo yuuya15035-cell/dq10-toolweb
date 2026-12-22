@@ -13068,7 +13068,7 @@ function getRobotsMeta() {
 function getDefaultTabDocumentDescription(tabId) {
   switch (String(tabId || "").trim()) {
     case "bazaar":
-      return "バザー価格、前回比、更新日時を確認できるDQ10ツールです。価格・情報は参考用としてご利用ください。";
+      return "旅人バザーの素材を名前で検索。最安値の目安、前回比、出品件数、価格推移を確認できます。素材を使う職人レシピや、落とすモンスターも探せます。";
     case "monster-info":
       return "モンスターの通常ドロップ、レアドロップ、白宝箱、宝珠、生息地を確認できるDQ10ツールです。";
     case "orbs":
@@ -13082,7 +13082,7 @@ function getDefaultTabDocumentDescription(tabId) {
     case "steal-farming":
       return "通常ドロップとレアドロップの現在価格から、盗み金策向けモンスターランキングを確認できるDQ10ツールです。";
     case "cell-farming":
-      return "魔因細胞・かけら狙いと通常ドロップ価格をもとに、フィールド狩り向けモンスターを確認できるDQ10ツールです。";
+      return "魔因細胞やかけらを集める狩場を、通常ドロップ・レアドロップのバザー価格順で比較。モンスターのHPや出現場所、移動のしやすさも確認できます。";
     case "white-boxes":
       return "白宝箱で入手できる装備と、落とすモンスターを確認できるDQ10ツールです。";
     case "routine":
@@ -13164,7 +13164,12 @@ function updateDocumentMetadata() {
     return;
   }
 
-  document.title = pageLabel ? `${pageLabel}｜${DEFAULT_DOCUMENT_TITLE}` : DEFAULT_DOCUMENT_TITLE;
+  const overviewLabel = activeTabId === "bazaar"
+    ? "ドラクエ10 素材のバザー相場と価格推移"
+    : activeTabId === "cell-farming"
+      ? "ドラクエ10 魔因細胞金策の狩場比較"
+      : pageLabel;
+  document.title = overviewLabel ? `${overviewLabel}｜${DEFAULT_DOCUMENT_TITLE}` : DEFAULT_DOCUMENT_TITLE;
   if (descriptionMeta) {
     descriptionMeta.setAttribute("content", pageLabel ? getDefaultTabDocumentDescription(activeTabId) : DEFAULT_DOCUMENT_DESCRIPTION);
   }
