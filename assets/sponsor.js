@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  // 公式の切替タグは公開ページごとに1回だけ実行する。タブ切替時には再取得しない。
+  // 個別ページは共通スクリプトから、トップページと同じ非同期タグを一度だけ設置。
   const main = document.querySelector("main");
   if (!main || location.hostname !== "dq10tools.com" || document.getElementById("toolSponsor")) return;
   if (location.pathname.startsWith("/admin-bazaar/") || main.classList.contains("is-admin-bazaar-mode")) return;
@@ -27,7 +27,17 @@
   link.onload = () => {
     if (!main.isConnected || document.getElementById(slot.id)) return;
     main.after(slot);
-    slot.appendChild(document.importNode(tag.content, true));
+    // 動的に追加するスクリプトも発行順に実行する。
+    for (const node of tag.content.children) {
+      if (node.tagName !== "SCRIPT") {
+        slot.appendChild(node.cloneNode(true));
+        continue;
+      }
+      const script = document.createElement("script");
+      for (const attr of node.attributes) script.setAttribute(attr.name, attr.value);
+      script.textContent = node.textContent;
+      slot.appendChild(script);
+    }
   };
   document.head.appendChild(link);
 })();

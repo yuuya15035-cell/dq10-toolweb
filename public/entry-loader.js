@@ -74,6 +74,10 @@
         true
       );
 
+      // 管理画面では共通HTMLから広告タグを取り除いてから読み込む。
+      if (window.location.pathname.startsWith("/admin-bazaar/")) {
+        nextHtml = nextHtml.replace(/<aside id="toolSponsor"[^>]*>[\s\S]*?<\/aside>/, "");
+      }
       document.open();
       document.write(nextHtml);
       document.close();

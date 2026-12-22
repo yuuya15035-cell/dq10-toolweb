@@ -17025,11 +17025,6 @@ function finishInitialLoading() {
 initialize()
   .then(() => {
     finishInitialLoading();
-    if (!isDirectBazaarAdminRoute() && !isAdminModeEnabled) {
-      const sponsor = document.createElement("script");
-      sponsor.src = "/assets/sponsor.js";
-      document.body.appendChild(sponsor);
-    }
   })
   .catch((error) => {
     console.error("初期化に失敗しました", error);
