@@ -1,0 +1,51 @@
+/* 狭い画面では本文直後の通常のブロックとして表示する。 */
+#toolSponsor {
+  width: min(320px, 100%);
+  margin: 0 auto;
+  text-align: center;
+  line-height: 0;
+  font-size: 0;
+}
+
+#toolSponsor > span:first-child {
+  display: block;
+  color: #705038;
+  font: 12px/1.6 sans-serif;
+  margin-bottom: 4px;
+}
+
+#toolSponsor:has(.admax-switch:empty) > span:first-child,
+main.is-admin-bazaar-mode + #toolSponsor {
+  display: none;
+}
+
+@media (max-width: 760px) {
+  body[data-individual-type] #toolSponsor {
+    margin-bottom: calc(82px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+/* 右側に320pxと余白を確保。余裕がある画面では従来どおり本文を中央に置く。 */
+@media (min-width: 1152px) {
+  body:has(> #toolSponsor):not(:has(> .is-admin-bazaar-mode)) {
+    --tool-content-width: var(--ui-desktop-max-width, 860px);
+    --tool-content-left: max(24px, min(
+      (100% - var(--tool-content-width)) / 2,
+      100% - var(--tool-content-width) - 360px
+    ));
+    position: relative;
+  }
+
+  body:has(> #toolSponsor) > main:not(.is-admin-bazaar-mode),
+  body:has(> #toolSponsor) > .site-footer {
+    max-width: min(var(--tool-content-width), 100% - 384px);
+    margin-left: var(--tool-content-left);
+    margin-right: auto;
+  }
+
+  body:has(> #toolSponsor) > #toolSponsor {
+    position: absolute;
+    top: 76px;
+    left: min(100% - 340px, (100% + var(--tool-content-width)) / 2 + 20px);
+  }
+}

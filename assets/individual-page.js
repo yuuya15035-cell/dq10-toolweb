@@ -336,6 +336,9 @@
     installMemoAddButton();
     installMemoPanel();
     installPageGuide();
+    const sponsor = document.createElement("script");
+    sponsor.src = "/assets/sponsor.js";
+    document.body.appendChild(sponsor);
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
