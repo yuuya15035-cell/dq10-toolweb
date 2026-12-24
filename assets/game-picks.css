@@ -1,0 +1,122 @@
+/* Only the home view carries shopping links. */
+body:not(.is-home-mode) #game-picks {
+  display: none;
+}
+
+#game-picks {
+  color: #382819;
+  background: #fff9ed;
+  border-color: #bd9d6f;
+}
+
+#game-picks h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 1rem;
+  color: #49301c;
+}
+
+#game-picks h2 span {
+  background: #674429;
+  color: white;
+  padding: 2px 7px;
+  font: bold 12px/1.45 system-ui, sans-serif;
+  border-radius: 4px;
+}
+
+#game-picks p {
+  margin: 5px 0 0;
+  color: #614d3d;
+  font-size: 0.8rem;
+  line-height: 1.55;
+}
+
+#game-picks ul {
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+  margin: 10px 0 0;
+  padding: 0;
+}
+
+#game-picks li {
+  grid-column: span 2;
+  border: 1px solid #decdb3;
+  background: #fffefa;
+  border-radius: 8px;
+  padding: 12px;
+  overflow-wrap: anywhere;
+  line-break: strict;
+}
+
+#game-picks li:nth-child(-n+2) {
+  grid-column: span 3;
+}
+
+#game-picks li div {
+  color: #765124;
+  font-size: 0.78rem;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+#game-picks svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex: none;
+}
+
+#game-picks a {
+  display: block;
+  margin-top: 6px;
+  color: #145579;
+  text-decoration: underline;
+  text-decoration-color: #8baebf;
+  text-underline-offset: 3px;
+  font-size: 0.94rem;
+  line-height: 1.55;
+  font-weight: 700;
+}
+
+#game-picks a::after {
+  content: "↗";
+  margin-left: 4px;
+  font: bold 0.9em system-ui, sans-serif;
+}
+
+#game-picks a:hover,
+#game-picks a:focus-visible {
+  color: #843d12;
+  text-decoration-color: currentColor;
+}
+
+@media (max-width: 760px) {
+  #game-picks ul {
+    display: block;
+  }
+
+  #game-picks li {
+    padding: 10px 2px;
+    background: transparent;
+    border: 0;
+    border-top: 1px solid #decdb3;
+    border-radius: 0;
+  }
+
+  #game-picks a {
+    margin: 0;
+    padding: 5px 0;
+  }
+
+  #game-picks li p {
+    margin: 0;
+  }
+}
