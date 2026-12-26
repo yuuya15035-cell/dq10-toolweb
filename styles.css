@@ -4141,18 +4141,15 @@ button {
   aspect-ratio: 320 / 108;
 }
 
-/* 一覧は常にカードの「前回比」を優先。旧SVGの期間騰落クラスにも対応する。 */
-.bazaar-card:has(.bazaar-change-value) .bazaar-mini-chart-svg,
+/* 日足の前日比に合わせて点・折れ線・塗りの色をそろえる。 */
 .bazaar-mini-chart-svg {
   --bazaar-trend: #202020;
 }
 
-.bazaar-card:has(.bazaar-change-value.is-positive) .bazaar-mini-chart-svg,
 .bazaar-mini-chart-svg.is-positive {
   --bazaar-trend: #157749;
 }
 
-.bazaar-card:has(.bazaar-change-value.is-negative) .bazaar-mini-chart-svg,
 .bazaar-mini-chart-svg.is-negative {
   --bazaar-trend: #b42f32;
 }

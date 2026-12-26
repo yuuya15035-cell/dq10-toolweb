@@ -1,22 +1,20 @@
-// 日足の期間騰落率ではなく、素材カードの最新の「前回比」でグラフ全体を色分けする。
+// 日付順・同日重複除去済みの日足だけを使い、グラフ全体を前日比で色分けする。
 (() => {
   "use strict";
-  // 履歴の配列と素材を対応させる。日足のデータや保存用CSVは変更しない。
-  const materialKeys = new WeakMap();
-  function withMaterialKey(getHistory) {
-    return (materialKey, ...args) => {
-      const history = getHistory(materialKey, ...args);
-      materialKeys.set(history, materialKey);
-      return history;
-    };
+  function getDailyChartTone(history) {
+    if (!Array.isArray(history) || history.length < 2) return "is-neutral";
+    const latest = history[history.length - 1];
+    const previous = history[history.length - 2];
+    // 欠測日をまたいだ値動きは前日比として扱わない。
+    if (latest.timestamp - previous.timestamp !== 86400000) return "is-neutral";
+    if (latest.price > previous.price) return "is-positive";
+    if (latest.price < previous.price) return "is-negative";
+    return "is-neutral";
   }
-  getBazaarHistoryForRange = withMaterialKey(getBazaarHistoryForRange);
-  getBazaarHistoryForMonth = withMaterialKey(getBazaarHistoryForMonth);
 
   const buildChart = buildBazaarSparklineSvg;
   buildBazaarSparklineSvg = function buildPriceChart(history, options = {}) {
-    const row = getBazaarRowByMaterialKey(materialKeys.get(history));
-    const tone = getBazaarChangeToneClass(getBazaarRowChangeRate(row));
+    const tone = getDailyChartTone(history);
     const svg = buildChart(history, {
       ...options,
       stroke: "var(--bazaar-trend)",
