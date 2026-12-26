@@ -4141,16 +4141,23 @@ button {
   aspect-ratio: 320 / 108;
 }
 
+/* 一覧は常にカードの「前回比」を優先。旧SVGの期間騰落クラスにも対応する。 */
+.bazaar-card:has(.bazaar-change-value) .bazaar-mini-chart-svg,
+.bazaar-mini-chart-svg {
+  --bazaar-trend: #202020;
+}
+
+.bazaar-card:has(.bazaar-change-value.is-positive) .bazaar-mini-chart-svg,
 .bazaar-mini-chart-svg.is-positive {
   --bazaar-trend: #157749;
 }
 
+.bazaar-card:has(.bazaar-change-value.is-negative) .bazaar-mini-chart-svg,
 .bazaar-mini-chart-svg.is-negative {
   --bazaar-trend: #b42f32;
 }
 
 .bazaar-mini-chart-svg {
-  --bazaar-trend: #202020;
   display: block;
   width: 100%;
   height: 100%;
@@ -4172,7 +4179,9 @@ button {
   stroke-dasharray: 5 4;
 }
 
+/* 旧版のSVGが線と面に直接指定する茶色も上書きする。 */
 .bazaar-mini-chart-line {
+  stroke: var(--bazaar-trend) !important;
   fill: none;
   stroke-width: 2.5;
   stroke-linecap: round;
@@ -4180,6 +4189,7 @@ button {
 }
 
 .bazaar-mini-chart-area {
+  fill: var(--bazaar-trend) !important;
   fill-opacity: 0.12;
   stroke: none;
 }
