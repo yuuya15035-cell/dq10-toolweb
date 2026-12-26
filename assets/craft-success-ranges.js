@@ -2,6 +2,21 @@
 // 固定の理想値・★3誤差とは分け、左上から行ごとの順に記録。小サイズは別レシピ。
 (() => {
   "use strict";
+  // 木工追加前のキャッシュが残っていても新しい基準値を読み込む。
+  const loadCurrentTargets = async () => {
+    const lines = await fetchCsvLines(`${CRAFT_IDEAL_VALUES_CSV_PATH}?v=20261226`);
+    return parseCraftIdealValuesFromLines(lines);
+  };
+  loadCraftIdealValuesCsv = loadCurrentTargets;
+  if (hasLoadedCraftIdealValues || isCraftIdealValuesLoading) {
+    // 直接リンクで先に旧CSVの読み込みが始まった場合だけ、完了後に確認する。
+    Promise.resolve(craftIdealValuesLoadingPromise).then(() => {
+      if (state.craftIdealValues.some((v) => v.jobType === "木工職人")) return;
+      hasLoadedCraftIdealValues = false;
+      if (activeTabId === "profit") renderCraftIdealValue();
+    });
+  }
+
   const rangesByName = new Map([
     ["プラチナさいほう針", ["180〜186","240〜244"]],
     ["プラチナ木工刀", ["170〜175","135〜143","115〜122"]],
