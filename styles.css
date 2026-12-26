@@ -3579,6 +3579,49 @@ button {
   text-align: center;
 }
 
+.craft-success-ranges {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.craft-success-ranges.is-single {
+  grid-template-columns: 1fr;
+  max-width: 9rem;
+  margin: auto;
+}
+
+.craft-success-ranges li {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  padding: 9px 3px;
+  border: 1px solid rgba(94, 60, 30, 0.35);
+  border-radius: 5px;
+  background: #fffcf4;
+  color: #372617;
+  font-size: 0.94rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.craft-success-ranges li span {
+  color: #805934;
+  font-size: 0.75rem;
+}
+
+.craft-range-note {
+  margin: 8px 0 0;
+  color: #654c34;
+  font-size: 0.78rem;
+  text-align: center;
+}
+
 .craft-ideal-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(56px, 1fr));
