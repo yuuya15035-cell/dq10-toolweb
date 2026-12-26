@@ -4141,7 +4141,16 @@ button {
   aspect-ratio: 320 / 108;
 }
 
+.bazaar-mini-chart-svg.is-positive {
+  --bazaar-trend: #157749;
+}
+
+.bazaar-mini-chart-svg.is-negative {
+  --bazaar-trend: #b42f32;
+}
+
 .bazaar-mini-chart-svg {
+  --bazaar-trend: #202020;
   display: block;
   width: 100%;
   height: 100%;
@@ -4171,15 +4180,16 @@ button {
 }
 
 .bazaar-mini-chart-area {
+  fill-opacity: 0.12;
   stroke: none;
 }
 
 .bazaar-mini-chart-point {
-  fill: rgba(183, 138, 85, 0.78);
+  fill: var(--bazaar-trend);
 }
 
 .bazaar-mini-chart-latest-point {
-  fill: #6b4122;
+  fill: var(--bazaar-trend);
   stroke: #fff7ea;
   stroke-width: 1.4;
 }
@@ -5005,7 +5015,7 @@ button {
 
 .bazaar-detail-modal-chart .bazaar-detail-chart-point:hover,
 .bazaar-detail-modal-chart .bazaar-detail-chart-point:focus {
-  fill: #157f89;
+  fill: var(--bazaar-trend);
   stroke: rgba(255, 255, 255, 0.78);
   stroke-width: 5px;
 }
