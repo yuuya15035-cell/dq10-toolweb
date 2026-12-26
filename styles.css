@@ -3622,6 +3622,72 @@ button {
   text-align: center;
 }
 
+.craft-success-ranges.is-handle li:nth-child(n+3) {
+  grid-column: 1;
+}
+
+.craft-success-ranges.is-boomerang li:nth-child(3) {
+  grid-column: 2;
+}
+
+.craft-cook-card {
+  width: min(100%, 305px);
+  box-sizing: border-box;
+}
+
+.craft-cook-card details {
+  margin-top: 9px;
+  border-top: 1px solid #dbc6ad;
+  padding-top: 8px;
+  font-size: 0.82rem;
+  color: #543717;
+}
+
+.craft-cook-card summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.craft-success-ranges.is-ingredients {
+  grid-template-columns: 1fr;
+}
+
+.craft-success-ranges.is-ingredients li {
+  justify-content: space-between;
+  padding: 8px 15px;
+}
+
+.craft-success-ranges.is-ingredients li span {
+  font-size: 0.88rem;
+}
+
+.craft-cook-card details[open] summary {
+  margin-bottom: 8px;
+}
+
+.craft-heat-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 3px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.craft-heat-grid span {
+  background: #f9ebcf;
+  padding: 6px 0;
+  border-radius: 4px;
+}
+
+.craft-heat-grid span:nth-child(even) {
+  background: #ffda9e;
+}
+
+.craft-heat-grid span:nth-child(5) {
+  background: #a3441d;
+  color: white;
+}
+
 .craft-ideal-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(56px, 1fr));
