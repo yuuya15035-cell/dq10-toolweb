@@ -1679,19 +1679,25 @@ function getDaysBetweenResetDates(fromDate, toDate) {
 }
 
 function getDailyInfoTogabitoBosses(now = new Date()) {
-  const resetDate = getDailyInfoResetDate(now);
-  const baseDate = new Date(2026, 4, 10, 6, 0, 0, 0);
-  const daysFromBase = Math.floor((resetDate.getTime() - baseDate.getTime()) / (24 * 60 * 60 * 1000));
-  const shouldFlip = getPositiveModulo(daysFromBase, 2) === 1;
+  // ゲームの日付は日本時間の朝6時で切り替わる。
+  const dayMs = 24 * 60 * 60 * 1000;
+  const gameDay = Math.floor((now.getTime() + 3 * 60 * 60 * 1000) / dayMs);
+  // 公式つよさ予報（2026/12/29）はノクゼリアII、ウィリーデI、フラウソンII。
+  const baseDay = Date.UTC(2026, 11, 29) / dayMs;
+  const shouldFlip = getPositiveModulo(gameDay - baseDay, 2) === 1;
   const bosses = [
-    { shortName: "ノクゼリア", baseLevel: 1 },
-    { shortName: "ウィリーデ", baseLevel: 2 },
-    { shortName: "フラウソン", baseLevel: 1 },
-    { shortName: "アウルモッド", baseLevel: 2 },
+    { shortName: "ノクゼリア", baseLevel: 2 },
+    { shortName: "ウィリーデ", baseLevel: 1 },
+    { shortName: "フラウソン", baseLevel: 2 },
+    // 4人バトルはアウルモッド・ルベランギスともに選択式。
+    { shortName: "アウルモッド", selectable: true },
+    { shortName: "ルベランギス", selectable: true },
   ];
   return bosses.map((boss) => ({
     ...boss,
-    level: shouldFlip ? (boss.baseLevel === 1 ? 2 : 1) : boss.baseLevel,
+    levelText: boss.selectable
+      ? "Lv1～3（選択可）"
+      : `Lv${shouldFlip ? (boss.baseLevel === 1 ? 2 : 1) : boss.baseLevel}`,
   }));
 }
 
@@ -1817,10 +1823,10 @@ function renderHomeDailyInfo() {
 
   homeDailyInfoWrap.innerHTML = `
     <div class="home-daily-info-block">
-      <h3>咎人</h3>
+      <h3>咎人（4人）</h3>
       <p class="home-daily-info-bosses">
         ${bosses
-          .map((boss) => `<span>${escapeHtml(boss.shortName)} Lv${boss.level}</span>`)
+          .map((boss) => `<span>${escapeHtml(boss.shortName)} ${escapeHtml(boss.levelText)}</span>`)
           .join("")}
       </p>
     </div>
@@ -17009,6 +17015,8 @@ async function initialize() {
   prefetchDataForTab(activeTabId);
   void ensureBazaarPricesLoaded();
   window.setInterval(renderBazaarUpdateStatuses, 60000);
+  // ホームを開いたままでも朝6時のつよさ切り替えを反映する。
+  window.setInterval(renderHomeDailyInfo, 60000);
 }
 
 function finishInitialLoading() {
