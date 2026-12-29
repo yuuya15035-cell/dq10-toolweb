@@ -1788,6 +1788,87 @@ function getMonthlyDailyInfoGroups(now = new Date()) {
     });
 }
 
+const WEEKLY_GUIDE_BOOKS = ["大魔王の代筆家", "トレーニー育成帳"];
+let weeklyGuide = null;
+let weeklyGuideLoading = false;
+let weeklyGuideRetryAt = 0;
+
+function parseWeeklyGuide(lines, now) {
+  if (lines.length !== 11) return null;
+  const headers = parseCsvLine(lines[0]);
+  const books = WEEKLY_GUIDE_BOOKS.map(() => Array(5).fill(null));
+  // 日曜の朝6時（日本時間）を起点に、今週の両帳面がそろった場合だけ表示する。
+  const week = 7 * 86400000;
+  const sunday = Date.parse("2026-12-27T06:00:00+09:00");
+  const start = sunday + Math.floor((now - sunday) / week) * week;
+  for (const line of lines.slice(1)) {
+    const cells = parseCsvLine(line);
+    if (cells.length !== headers.length) return null;
+    const value = (name) => cells[headers.indexOf(name)] || "";
+    const book = books[WEEKLY_GUIDE_BOOKS.indexOf(value("帳面"))];
+    const slot = Number(value("順番")) - 1;
+    const title = value("お題").replace(/！$/, "");
+    const answer = value("表示回答");
+    if (!book || book[slot] !== null || !title || !answer ||
+        Date.parse(value("週開始JST")) !== start || Date.parse(value("次回更新JST")) !== start + week ||
+        !/^[1-9]\d*$/.test(value("必要数")) || !["回", "匹"].includes(value("単位"))) return null;
+    book[slot] = { title, answer, count: value("必要数") + value("単位") };
+  }
+  return { books, start, end: start + week };
+}
+
+async function refreshWeeklyGuide() {
+  weeklyGuideLoading = true;
+  try {
+    const lines = await fetchCsvLines("./data/weekly_current.csv", { cacheBust: true });
+    weeklyGuide = parseWeeklyGuide(lines, Date.now());
+  } catch (error) {
+    // 一時的な取得失敗では有効期間内の表示を維持する。
+    console.warn("週課早見表を取得できませんでした。", error);
+  } finally {
+    weeklyGuideLoading = false;
+    weeklyGuideRetryAt = Date.now() + (weeklyGuide ? 15 : 5) * 60000;
+    renderHomeDailyInfo();
+  }
+}
+
+function renderWeeklyGuideHtml() {
+  const now = Date.now();
+  if (weeklyGuide && (now < weeklyGuide.start || now >= weeklyGuide.end)) {
+    weeklyGuide = null;
+    weeklyGuideRetryAt = 0;
+  }
+  if (!weeklyGuideLoading && now >= weeklyGuideRetryAt) void refreshWeeklyGuide();
+  if (!weeklyGuide) return "";
+  const icons = [
+    '<path d="M3 8l5 4 4-8 4 8 5-4-2 10H5zm2 12h14v2H5z"/><circle cx="3" cy="7" r="2"/><circle cx="21" cy="7" r="2"/><circle cx="12" cy="4" r="2"/>',
+    '<path d="M2 22C5 15 12 9 18 5C13 7 10 9 6 13C7 5 15 2 23 2L20 9L15 10L19 11L15 15L9 15L12 17L7 18L4 23Z"/>',
+  ];
+  const columns = weeklyGuide.books.map((book, i) => {
+    const items = book.map(({ title, count, answer }) => {
+      const heading = escapeHtml(title).replace(/(山岳地帯|怪人系討伐)/, "<wbr>$1");
+      const steps = answer.split(" → ")
+        .map((part) => `<span>${escapeHtml(part)}</span>`)
+        .join('<span class="weekly-arrow"> → </span>');
+      return `<div class="weekly-task">
+        <div class="weekly-question"><strong>${heading}</strong><b>${escapeHtml(count)}</b></div>
+        <div class="weekly-answer">${steps}</div>
+      </div>`;
+    });
+    return `<div class="weekly-book">
+      <h4><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">${icons[i]}</svg>${WEEKLY_GUIDE_BOOKS[i]}</h4>
+      ${items.join("")}
+    </div>`;
+  });
+  return `<details class="weekly-guide" open>
+    <summary>今週の週課早見表</summary>
+    <div class="weekly-books">${columns.join("")}</div>
+    <p class="weekly-note">※おすすめは運営者の判断による一例です。進行状況や混雑によって、最適な方法は異なります。</p>
+  </details>`;
+}
+
+let lastHomeDailyInfoHtml = "";
+
 function renderHomeDailyInfo() {
   if (!homeDailyInfoSection || !homeDailyInfoWrap) return;
   if (appMode !== "home") return;
@@ -1821,7 +1902,7 @@ function renderHomeDailyInfo() {
           .join("")
       : `<li><span>表示できる月課予定がありません。</span></li>`;
 
-  homeDailyInfoWrap.innerHTML = `
+  const dailyHtml = `
     <div class="home-daily-info-block">
       <h3>咎人（4人）</h3>
       <p class="home-daily-info-bosses">
@@ -1830,18 +1911,26 @@ function renderHomeDailyInfo() {
           .join("")}
       </p>
     </div>
-    <div class="home-daily-info-block">
+    <div class="home-daily-info-block home-weekly-reminder">
       <h3>更新リマインド</h3>
       <ul class="home-daily-info-reminders">
         <li class="${weeklyReminder.isToday ? "is-today" : weeklyReminder.daysUntil === 1 ? "is-soon" : ""}">${escapeHtml(weeklyReminder.text)}</li>
         <li class="${panigalmReminder.isToday ? "is-today" : panigalmReminder.daysUntil === 1 ? "is-soon" : ""}">${escapeHtml(panigalmReminder.text)}</li>
       </ul>
+      ${renderWeeklyGuideHtml()}
     </div>
     <div class="home-daily-info-block home-daily-info-monthly">
       <h3>月課予定</h3>
       <ul>${monthlyHtml}</ul>
     </div>
   `;
+  // 定期再描画で開閉状態やキーボードフォーカスを失わないようにする。
+  if (dailyHtml === lastHomeDailyInfoHtml && homeDailyInfoWrap.querySelector(".home-weekly-reminder")) return;
+  const wasOpen = homeDailyInfoWrap.querySelector(".weekly-guide")?.open;
+  homeDailyInfoWrap.innerHTML = dailyHtml;
+  lastHomeDailyInfoHtml = dailyHtml;
+  const guide = homeDailyInfoWrap.querySelector(".weekly-guide");
+  if (guide && wasOpen === false) guide.open = false;
 }
 
 function isRoutineTaskChecked(task) {
@@ -17017,6 +17106,9 @@ async function initialize() {
   window.setInterval(renderBazaarUpdateStatuses, 60000);
   // ホームを開いたままでも朝6時のつよさ切り替えを反映する。
   window.setInterval(renderHomeDailyInfo, 60000);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) renderHomeDailyInfo();
+  });
 }
 
 function finishInitialLoading() {
