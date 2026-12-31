@@ -1,0 +1,119 @@
+/* 基準値または成功範囲をそのまま残し、広い画面で早見表を併置する。 */
+.craft-references {
+  container-type: inline-size;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: stretch;
+  column-gap: 12px;
+}
+.craft-references > [hidden] { display: none; }
+.craft-references .craft-ideal-value-wrap { display: flex; max-width: 100%; }
+.craft-references .craft-ideal-card { display: flex; flex-direction: column; width: 266px; }
+.craft-references .craft-ideal-grid { width: 100%; flex: 1; grid-template-rows: repeat(3, 1fr); }
+.craft-references .craft-success-ranges:not(.is-single) { flex: 1; }
+.craft-references .craft-success-ranges.is-single { width: 100%; }
+.craft-references .craft-cook-card { width: 305px; }
+#craftPower {
+  flex: 1 1 410px;
+  max-width: 620px;
+  min-width: 0;
+  margin: 10px 0 12px;
+  padding: 9px 12px;
+  border: 1px solid #cbb396;
+  border-radius: 10px;
+  color: #422d1d;
+  background: #fffaef;
+}
+.cp-head { display: flex; align-items: center; justify-content: space-between; gap: 4px; flex-wrap: wrap; }
+#craftPowerTitle { font-size: 1rem; margin: 0; line-height: 1.4; }
+#craftPower .cp-more {
+  background: transparent; color: #684222; font-size: .8rem; padding: 2px 4px;
+  min-height: 28px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px;
+}
+#craftPower label { font-size: .8rem; font-weight: 700; }
+#craftPower select { width: auto; padding: 3px 5px; min-height: 34px; }
+.cp-table {
+  width: 100%; min-width: 0; margin: 7px 0 0; table-layout: fixed;
+  border-collapse: separate; border-spacing: 0; border-radius: 6px;
+  border: 1px solid #d9c6af; overflow: hidden; background: #fffdf7;
+  font-variant-numeric: tabular-nums;
+}
+.cp-table :is(th,td) {
+  white-space: normal; text-align: center; font-size: .83rem; line-height: 1.25;
+  border: 0; padding: 5px 3px; color: #422d1d; background: transparent; font-weight: 700;
+}
+.cp-table tr > * + * { border-left: 1px solid #e6d9c7; }
+.cp-table tbody tr + tr > * { border-top: 1px solid #e6d9c7; }
+.cp-table tbody tr:nth-child(even) { background: #faf4e8; }
+.cp-table thead th { color: white; background: #80583b; }
+#craftPower .cp-table tr > th:first-child { width: 36%; padding-left: 9px; text-align: left; }
+#craftPower[data-job="裁縫"] tr > th:first-child { width: 26%; }
+#craftPower[data-job="木工"] tr > th:first-child { width: 49%; }
+#craftPower .cp-table td { padding: 0; }
+#craftPower .cp-return > * { color: #186375; }
+#craftPower .cp-table button {
+  width: 100%; min-width: 0; min-height: 27px; padding: 3px 0; border: 0; border-radius: 0;
+  background: transparent; color: inherit; font: inherit; white-space: nowrap; cursor: pointer;
+}
+#craftPower .cp-table button:is(:hover,:focus) { background: #8a4815; color: white; outline-offset: -3px; }
+html:has(.cp-modal[open]) { overflow: hidden; }
+.cp-modal {
+  position: fixed; inset: 0; margin: auto; color: #422d1d;
+  width: min(720px, calc(100% - 20px)); max-width: none; max-height: min(88vh, 760px);
+  padding: 16px 18px; border: 1px solid #997656; border-radius: 16px;
+  background: #f6ead9; box-shadow: 0 18px 42px rgba(22,13,7,.34);
+  overflow-y: auto; overscroll-behavior: contain;
+}
+.cp-modal::backdrop { background: rgba(24,15,9,.56); }
+.cp-modal .bazaar-detail-modal-close { min-height: 36px; cursor: pointer; }
+#cp-title { margin: 0 38px 0 0; font-size: 1.1rem; }
+.cp-item, .cp-note { color: #664c33; font-size: .8rem; line-height: 1.5; margin: 5px 0 0; }
+.cp-controls { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 10px; margin: 14px 0; }
+.cp-controls label { font-size: .83rem; font-weight: 700; min-width: 0; }
+.cp-controls select { margin-top: 5px; font-size: 16px; height: 40px; }
+.cp-result { background: #fffdf7; padding: 14px; border: 1px solid #c9ad89; border-radius: 10px; }
+.cp-result span { font-size: .8rem; }
+.cp-result span b { font-size: 1rem; color: #693d1c; }
+.cp-rolls { display: flex; gap: 7px; justify-content: center; }
+.cp-rolls b {
+  flex: 1; max-width: 90px; padding: 8px 0; margin-top: 10px;
+  text-align: center; background: #fff1cf; color: #754214; font-size: 1.4rem;
+  border-radius: 8px; border: 1px solid #dab073;
+}
+.cp-hint { border-left: 3px solid #b88a48; padding: 5px 10px; margin: 10px 0 0; background: #fff9ef; font-size: .86rem; }
+.cp-detail h4 { margin: 14px 0 6px; font-size: .98rem; }
+.cp-modal .cp-table { margin-bottom: 10px; }
+.cp-modal .cp-table :is(th,td) { padding: 8px 2px; }
+.cp-modal tr > :nth-child(-n+2) { width: 18%; }
+.cp-modal tbody tr > :last-child { word-spacing: .6em; }
+.cp-modal tr.cp-current > * { background: #ffebc1; color: #703908; }
+.cp-current th { box-shadow: inset 4px 0 #bd7425; }
+@container (max-width: 690px) {
+  #craftPower { flex-basis: 100%; margin-top: 4px; padding: 7px; }
+  #craftPower .cp-table button { min-height: 35px; }
+  #craftPower .cp-table tr > th:first-child { padding-left: 4px; }
+  #craftPower .cp-table :is(th,td) { font-size: clamp(11px, 3.55cqw, 14px); }
+  #craftPower .cp-table small { display: none; }
+  #craftPower[data-job="裁縫"] tr > th:first-child { width: 30%; }
+  #craftPower .cp-return th::after { content: " (戻す量)"; font-size: .85em; }
+}
+@media (max-width: 600px) {
+  .cp-modal { padding: 12px 10px; max-height: 88dvh; }
+  .cp-modal .cp-table :is(th,td) { font-size: .76rem; }
+  .cp-modal tr > :nth-child(-n+2) { width: 21%; }
+  .cp-modal tbody tr > :last-child { word-spacing: .12em; }
+  .cp-controls { gap: 6px; }
+  .cp-controls select { padding: 5px 2px; }
+  .cp-result { padding: 9px; }
+  .cp-rolls { gap: 3px; }
+  .cp-rolls b { font-size: 1rem; border-radius: 5px; }
+}
+#craftPower .cp-table th, #craftPowerTitle { cursor: pointer; }
+.craft-references:has(#craftPower[data-job="裁縫"]:not([hidden])) .craft-ideal-tolerance::before { content: "基準値　"; }
+@media (max-width: 450px) {
+  #craftPower .cp-more { font-size: .72rem; padding-inline: 0; }
+  #craftPowerTitle { font-size: .9rem; }
+  #craftPower[data-job="鍛冶"] .cp-head { justify-content: space-between; }
+  #craftPower[data-job="鍛冶"] .cp-more { width: 100%; text-align: right; }
+}

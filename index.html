@@ -77,6 +77,7 @@
     <title>DQ10ツール</title>
     <meta name="description" content="DQ10向けのバザー価格、職人アシスト、日課・週課チェック、メモ機能などをまとめて使える支援ツールサイトです。" />
     <link rel="stylesheet" href="styles.css?v=20261229w" />
+    <link rel="stylesheet" href="assets/craft-power.css?v=20270101" />
     <link rel="stylesheet" href="/assets/sponsor.css" />
     <link rel="stylesheet" href="/assets/game-picks.css" />
   </head>
@@ -219,7 +220,10 @@
         <label class="field"><span>装備を選択</span><select id="equipmentSelect"></select></label>
         <div id="selectedEquipmentTypeMeta" class="selected-equipment-type-meta" aria-live="polite"></div>
         <div id="recipeFavoriteActionWrap"></div>
-        <div id="craftIdealValueWrap" class="craft-ideal-value-wrap"></div>
+        <div class="craft-references">
+          <div id="craftIdealValueWrap" class="craft-ideal-value-wrap"></div>
+          <section id="craftPower" aria-labelledby="craftPowerTitle" hidden></section>
+        </div>
         <div class="assist-sub-search">
           <p class="assist-sub-search-label">補助検索（必要なときだけ）</p>
           <div class="search-toggle-stack">
@@ -280,7 +284,8 @@
     <div id="armorSetDetailModalOverlay" class="monster-info-modal-overlay armor-set-detail-modal-overlay" hidden><section id="armorSetDetailModalDialog" class="monster-info-modal armor-set-detail-modal" role="dialog" aria-modal="true" aria-label="防具セット詳細" tabindex="-1"><button id="armorSetDetailModalCloseButton" class="monster-info-modal-close" type="button" aria-label="閉じる">×</button><div id="armorSetDetailModalBody"></div></section></div>
     <script src="app.js?v=20261231a"></script>
     <script src="/assets/bazaar-chart-colors.js?v=20261227d"></script>
-    <script src="/assets/craft-success-ranges.js?v=20261227a"></script>
+    <script src="/assets/craft-power.js?v=20270101"></script>
+    <script src="/assets/craft-success-ranges.js?v=20270101"></script>
     <script src="/assets/page-guide.js"></script>
   </body>
 </html>

@@ -572,6 +572,7 @@
 
   const renderFixedValues = renderCraftIdealValue;
   renderCraftIdealValue = function renderCraftTargets() {
+    window.renderCraftPower?.(getSelectedEquipment());
     const target = selectedTargets();
     if (!target || !craftIdealValueWrap) {
       renderFixedValues();
