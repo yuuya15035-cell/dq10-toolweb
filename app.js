@@ -864,6 +864,7 @@ function buildBazaarCategoryLabelHtml(categoryName) {
 }
 
 function isArmorSetEntry(entry) {
+  if (entry?.isSinglePart) return false;
   const equipmentGroup = String(entry?.equipmentGroup || "").trim();
   const equipmentType = String(entry?.equipmentType || "").trim();
   return equipmentGroup === "armor" || equipmentType === "防具セット";
@@ -2271,6 +2272,9 @@ let selectedWhiteBoxSort = "level_desc";
 let whiteBoxKeyword = "";
 let expandedWhiteBoxItemId = "";
 let equipmentDbEntries = [];
+// セット未登録の部位は検索時だけ表示し、通常一覧や結晶計算の入力には加えない。
+let equipmentDbPartEntries = [];
+const armorSearchByPartName = new Map();
 let equipmentDbEntryById = new Map();
 let equipmentDbEntryByName = new Map();
 let equipmentDbWeaponEntryByName = new Map();
@@ -4377,6 +4381,18 @@ function buildSiteSearchIndex() {
     });
   });
 
+  armorSearchByPartName.forEach((entry, name) => {
+    entries.push({
+      name,
+      type: "装備データ",
+      subLabel: entry.isSinglePart ? entry.equipmentType : entry.equipmentName,
+      tabId: "equipment-db",
+      targetValue: name,
+      equipmentGroup: "armor",
+      keywords: name,
+    });
+  });
+
   (bazaarPrices || []).forEach((row) => {
     entries.push({
       name: row.materialName,
@@ -5879,23 +5895,27 @@ function attachWhiteBoxDropsToEquipmentEntries(entries, whiteBoxSummaryByName) {
 
 
 const ARMOR_SET_PART_DISPLAY_ORDER = PROFIT_ARMOR_PART_ORDER;
-const ARMOR_SET_REPRESENTATIVE_PART_WORDS = [
-  "はちまき",
-  "クラウン",
-  "ヘルム",
-  "帽子",
-  "ぼうし",
-  "かぶと",
-  "ローブ",
-  "装束",
-  "よろい",
-  "こて",
-  "グローブ",
-  "ブーツ",
-  "くつ",
-  "脚帯",
-  "足袋",
-];
+// セットの代表名だけでは拾えない部位に共通する名前。武器は対象外。
+const ARMOR_SET_PREFIXES = new Map([
+  ["くさりのはちがねセット", "くさり"],
+  ["てつのはちがねセット", "てつ"],
+  ["ぎんのはちがねセット", "ぎんの"],
+  ["しゅうれん用セット", "しゅうれん"],
+  ["初級魔法戦士ベレーセット", "初級魔法戦士"],
+  ["けんぽうぎ上セット", "けんぽう"],
+  ["精霊王のクローク上セット", "精霊王の"],
+  ["武神の道着セット", "武神の"],
+  ["隠密のはちまきセット", "隠密の"],
+  ["妖精郷の舞踏セット", "妖精郷の"],
+]);
+
+function matchesArmorSet(setName, itemName, level) {
+  const prefix = ARMOR_SET_PREFIXES.get(setName) || stripArmorSetSuffix(setName);
+  if (!prefix || !itemName.startsWith(prefix)) return false;
+  // Lv14のてつのはちがね一式とLv21のてつ一式は同じ接頭辞。
+  if (prefix === "てつ") return level === (setName === "てつセット" ? 21 : 14);
+  return true;
+}
 
 function normalizeArmorPartCategory(category) {
   const normalized = normalizeArmorCategoryName(category);
@@ -5903,55 +5923,34 @@ function normalizeArmorPartCategory(category) {
   return normalized === "あたま" ? "頭" : normalized;
 }
 
-function buildArmorSetRecipeSearchKeys(setName) {
-  const baseName = stripArmorSetSuffix(setName);
-  const keys = [];
-  const addKey = (value) => {
-    const key = String(value || "").trim();
-    if (key.length < 2 || keys.includes(key)) return;
-    keys.push(key);
-  };
-
-  addKey(baseName);
-  ARMOR_SET_REPRESENTATIVE_PART_WORDS.forEach((word) => {
-    if (!baseName.endsWith(word)) return;
-    addKey(baseName.slice(0, -word.length).replace(/の$/, ""));
+function collectArmorParts(setName) {
+  const slots = new Map();
+  state.equipments.forEach((equipment) => {
+    const name = String(equipment.name || "").trim();
+    if (!matchesArmorSet(setName, name, equipment.equipmentLevel)) return;
+    const part = normalizeArmorPartCategory(equipment.category);
+    if (part && !slots.has(part)) {
+      slots.set(part, { part, name, equipment });
+    }
   });
-
-  return keys;
+  return ARMOR_SET_PART_DISPLAY_ORDER.filter((part) => slots.has(part)).map((part) => slots.get(part));
 }
 
 function getArmorSetPartsFromRecipes(setName) {
-  const setKeys = buildArmorSetRecipeSearchKeys(setName);
-  if (setKeys.length === 0) return [];
-
-  const slotMap = new Map();
-  state.equipments.forEach((equipment) => {
+  const parts = equipmentDbEntryByName.get(setName)?.armorParts || collectArmorParts(setName);
+  return parts.map(({ part, equipment }) => {
     const equipmentName = String(equipment?.name || "").trim();
-    const partCategory = normalizeArmorPartCategory(equipment?.category);
-    if (!equipmentName || !partCategory) return;
-    if (!setKeys.some((setKey) => equipmentName.includes(setKey))) return;
-    if (!slotMap.has(partCategory)) {
-      slotMap.set(partCategory, equipment);
-    }
+    const equipmentId = String(equipment?.id || "").trim();
+    const hasEstimatedCost = equipmentId !== "" && state.recipes.some((row) => row.equipmentId === equipmentId);
+    const costValue = hasEstimatedCost ? getRoundedEquipmentMaterialCost(equipmentId) : null;
+    return {
+      part,
+      name: equipmentName,
+      equipmentId,
+      costValue,
+      costText: formatEstimatedMaterialCostText(equipmentId),
+    };
   });
-
-  return ARMOR_SET_PART_DISPLAY_ORDER
-    .filter((part) => slotMap.has(part))
-    .map((part) => {
-      const equipment = slotMap.get(part);
-      const equipmentName = String(equipment?.name || "").trim();
-      const equipmentId = String(equipment?.id || "").trim();
-      const hasEstimatedCost = equipmentId !== "" && state.recipes.some((row) => row.equipmentId === equipmentId);
-      const costValue = hasEstimatedCost ? getRoundedEquipmentMaterialCost(equipmentId) : null;
-      return {
-        part,
-        name: equipmentName,
-        equipmentId,
-        costValue,
-        costText: formatEstimatedMaterialCostText(equipmentId),
-      };
-    });
 }
 
 function getArmorSetPartsWithEstimatedCost(setName) {
@@ -6075,13 +6074,10 @@ function stripArmorSetSuffix(name) {
 }
 
 function buildArmorWhiteBoxDropsBySlot(equipmentName, whiteBoxDataEntries) {
-  const setKey = stripArmorSetSuffix(equipmentName);
-  if (setKey === "") return [];
-
   const groupedBySlot = new Map();
   (Array.isArray(whiteBoxDataEntries) ? whiteBoxDataEntries : []).forEach((entry) => {
     const itemName = String(entry?.itemName || "").trim();
-    if (!itemName.startsWith(setKey)) return;
+    if (!isArmorSlot(entry.itemSlot) || !matchesArmorSet(equipmentName, itemName, entry.equipmentLevel)) return;
     if (!entry?.hasDropMonster) return;
     const slot = String(entry?.itemSlot || "").trim() || "不明";
     const monsterNames = Array.isArray(entry?.monsters)
@@ -6386,6 +6382,8 @@ function rebuildOrbLookupMaps() {
 }
 
 function rebuildEquipmentDbLookupMaps() {
+  equipmentDbPartEntries = [];
+  armorSearchByPartName.clear();
   equipmentDbEntryById = new Map();
   equipmentDbEntryByName = new Map();
   equipmentDbWeaponEntryByName = new Map();
@@ -6394,9 +6392,37 @@ function rebuildEquipmentDbLookupMaps() {
     const name = String(entry?.equipmentName || "").trim();
     if (id !== "") equipmentDbEntryById.set(id, entry);
     if (name !== "") equipmentDbEntryByName.set(name, entry);
+    if (isArmorSetEntry(entry)) {
+      entry.armorParts = collectArmorParts(name);
+      // 白宝箱の名称はレシピと異なることがある。検索にだけ別名を加える。
+      const byName = new Map(entry.armorParts.map(({ part, name }) => [name, { part, name }]));
+      entry.whiteBoxArmorDropsBySlot.forEach(({ slot, items }) => {
+        items.forEach(({ itemName, monsterNames }) => {
+          byName.set(itemName, { part: slot, name: itemName, monsterNames });
+        });
+      });
+      entry.searchParts = Array.from(byName.values());
+      byName.forEach((_, partName) => armorSearchByPartName.set(partName, entry));
+    }
     if (name !== "" && String(entry?.equipmentGroup || "") === "weapon") {
       equipmentDbWeaponEntryByName.set(name, entry);
     }
+  });
+
+  // レシピと白宝箱が揃う部位でも、親セットの性能が未登録の場合がある。
+  const recipes = new Map(state.equipments.map((item) => [item.name, item]));
+  whiteBoxEntries.forEach(({ id, itemName, itemSlot, monsters, hasDropMonster, equipmentLevel }) => {
+    if (!hasDropMonster || !isArmorSlot(itemSlot) || armorSearchByPartName.has(itemName)) return;
+    const recipe = recipes.get(itemName);
+    if (!recipe || normalizeArmorPartCategory(recipe.category) !== itemSlot) return;
+    const entry = {
+      id, equipmentName: itemName, equipmentLevel, equipmentGroup: "armor", equipmentType: itemSlot,
+      isSinglePart: true, recipeId: recipe.id, whiteBoxHasDrop: true,
+      whiteBoxMonsterNames: [...new Set(monsters.map((monster) => monster.monsterName))],
+    };
+    equipmentDbPartEntries.push(entry);
+    equipmentDbEntryById.set(id, entry);
+    armorSearchByPartName.set(itemName, entry);
   });
 }
 
@@ -7886,19 +7912,30 @@ function clearEquipmentDbFilters() {
   renderEquipmentDbCards();
 }
 
+function getMatchedArmorParts(entry, keyword, monsterKeyword) {
+  // 「けんぽうぎ上」はセット名にも含まれるが、部位の完全一致を優先する。
+  const exact = keyword && entry.searchParts.find((part) => part.name.toLowerCase() === keyword);
+  const bySet = !keyword || entry.equipmentName.toLowerCase().includes(keyword);
+  return entry.searchParts.filter((part) =>
+    (exact ? part === exact : bySet || isArmorSetPartMatchedByKeyword(part, keyword)) &&
+    (!monsterKeyword || part.monsterNames?.some((name) => name.toLowerCase().includes(monsterKeyword)))
+  );
+}
+
 function getFilteredEquipmentDbEntries() {
   const normalizedKeyword = String(equipmentDbNameKeyword || "").trim().toLowerCase();
   const normalizedMonsterKeyword = String(equipmentDbMonsterKeyword || "").trim().toLowerCase();
   const hasCrossSearch = normalizedKeyword !== "" || normalizedMonsterKeyword !== "";
-  return (equipmentDbEntries || [])
+  const source = hasCrossSearch ? equipmentDbEntries.concat(equipmentDbPartEntries) : equipmentDbEntries;
+  return source
     .filter((entry) => (hasCrossSearch ? true : String(entry.equipmentGroup || "weapon") === selectedEquipmentDbGroup))
     .filter((entry) => (hasCrossSearch || selectedEquipmentDbType === "" ? true : String(entry.equipmentType || "") === selectedEquipmentDbType))
     .filter((entry) => {
       if (normalizedKeyword === "") return true;
       const equipmentName = String(entry.equipmentName || "").toLowerCase();
-      if (equipmentName.includes(normalizedKeyword)) return true;
-      if (!isArmorSetEntry(entry)) return false;
-      return getArmorSetPartsFromRecipes(entry.equipmentName).some((part) => isArmorSetPartMatchedByKeyword(part, normalizedKeyword));
+      if (!isArmorSetEntry(entry)) return equipmentName.includes(normalizedKeyword);
+      if (!normalizedMonsterKeyword && equipmentName.includes(normalizedKeyword)) return true;
+      return getMatchedArmorParts(entry, normalizedKeyword, normalizedMonsterKeyword).length > 0;
     })
     .filter((entry) => {
       if (normalizedMonsterKeyword === "") return true;
@@ -7912,7 +7949,7 @@ function getFilteredEquipmentDbEntries() {
 function findEquipmentDbEntryByDirectName(equipmentName) {
   const normalizedName = String(equipmentName || "").trim();
   if (normalizedName === "") return null;
-  const exactEntry = equipmentDbEntryByName.get(normalizedName);
+  const exactEntry = equipmentDbEntryByName.get(normalizedName) || armorSearchByPartName.get(normalizedName);
   if (exactEntry) return exactEntry;
   const directNameEntry = (equipmentDbEntries || []).find((entry) => String(entry?.equipmentName || "").includes(normalizedName));
   if (directNameEntry) return directNameEntry;
@@ -7920,7 +7957,7 @@ function findEquipmentDbEntryByDirectName(equipmentName) {
     (equipmentDbEntries || []).find(
       (entry) =>
         isArmorSetEntry(entry) &&
-        getArmorSetPartsFromRecipes(entry.equipmentName).some((part) => String(part?.name || "").includes(normalizedName))
+        entry.searchParts.some((part) => part.name.includes(normalizedName))
     ) || null
   );
 }
@@ -8248,6 +8285,8 @@ function renderEquipmentDbCards() {
   updateEquipmentDbClearButtonVisibility();
 
   const filteredEntries = getFilteredEquipmentDbEntries();
+  const nameQuery = equipmentDbNameKeyword.trim().toLowerCase();
+  const monsterQuery = equipmentDbMonsterKeyword.trim().toLowerCase();
   equipmentDbListWrap.innerHTML = `
     <div class="equipment-db-card-grid">
       ${
@@ -8266,19 +8305,23 @@ function renderEquipmentDbCards() {
                   : typeLabel;
                 const stats = buildEquipmentDbStatsHtml(entry);
                 const collapsedTraitsHtml = isArmorSet ? buildEquipmentDbCollapsedTraitSummaryHtml(entry) : "";
+                const matchedNames = isArmorSet && (nameQuery || monsterQuery)
+                  ? getMatchedArmorParts(entry, nameQuery, monsterQuery)
+                      .map((part) => part.name)
+                  : [];
 
                 const traitsHtml =
                   getMeaningfulEquipmentTraits(entry).length > 0
                     ? `<ul class="equipment-db-traits-list">${getMeaningfulEquipmentTraits(entry).map((trait) => `<li>${escapeHtml(trait)}</li>`).join("")}</ul>`
                     : `<p class="equipment-db-trait-empty">セット効果なし</p>`;
                 const armorStatsHtml =
-                  isArmor && stats.length > 0
-                    ? `<div class="equipment-db-detail-section ${isArmorSet ? "" : "equipment-db-detail-section-first"}">
+                  isArmorSet && stats.length > 0
+                    ? `<div class="equipment-db-detail-section">
                         <p class="equipment-db-traits-title">上昇能力値</p>
                         <ul class="equipment-db-stats-list">${stats.join("")}</ul>
                       </div>`
-                    : isArmor
-                      ? `<div class="equipment-db-detail-section ${isArmorSet ? "" : "equipment-db-detail-section-first"}">
+                    : isArmorSet
+                      ? `<div class="equipment-db-detail-section">
                           <p class="equipment-db-traits-title">上昇能力値</p>
                           <p class="equipment-db-trait-empty">上昇能力値なし</p>
                         </div>`
@@ -8312,11 +8355,11 @@ function renderEquipmentDbCards() {
                         )
                         .join("")}</div>`
                     : `<p class="equipment-db-trait-empty">白宝箱ドロップなし</p>`;
-                const weaponWhiteBoxDropHtml =
+                const singleWhiteBoxDropHtml =
                   entry.whiteBoxHasDrop && entry.whiteBoxMonsterNames.length > 0
                     ? `<ul class="equipment-db-traits-list">${entry.whiteBoxMonsterNames.map((monsterName) => `<li>${buildEquipmentDbMonsterLinkHtml(monsterName)}</li>`).join("")}</ul>`
                     : `<p class="equipment-db-trait-empty">白宝箱ドロップなし</p>`;
-                const profitEquipmentId = resolveProfitEquipmentIdFromParams({
+                const profitEquipmentId = entry.recipeId || resolveProfitEquipmentIdFromParams({
                   equipmentName: entry?.equipmentName,
                   equipmentType: entry?.equipmentType,
                 });
@@ -8324,13 +8367,14 @@ function renderEquipmentDbCards() {
                 return `
                   <article class="card equipment-db-card equipment-db-card-${isArmor ? "armor" : "weapon"} ${isExpanded ? "is-expanded" : ""}">
                     <div class="equipment-db-card-toggle" role="button" tabindex="0" data-equipment-db-id="${entry.id}" aria-expanded="${isExpanded ? "true" : "false"}">
-                      <h3 class="equipment-db-card-name">${entry.equipmentName}</h3>
-                      ${isArmor ? "" : `<p class="equipment-db-card-meta">${typeMetaText}</p>`}
+                      <h3 class="equipment-db-card-name">${escapeHtml(entry.equipmentName)}</h3>
+                      ${isArmorSet ? "" : `<p class="equipment-db-card-meta">${typeMetaText}</p>`}
                       <div class="equipment-db-card-meta-row">
                         <p class="equipment-db-card-meta">${levelText}</p>
-                        ${isArmor ? "" : `<button type="button" class="equipment-db-open-profit-button" data-equipment-db-open-profit="${entry.id}">職人アシスト</button>`}
+                        ${isArmorSet ? "" : `<button type="button" class="equipment-db-open-profit-button" data-equipment-db-open-profit="${entry.id}">職人アシスト</button>`}
                       </div>
                       ${!isArmor && stats.length > 0 ? `<ul class="equipment-db-stats-list">${stats.join("")}</ul>` : ""}
+                      ${matchedNames.length ? `<p class="equipment-db-card-meta">${escapeHtml(matchedNames.join("・"))}</p>` : ""}
                       ${collapsedTraitsHtml}
                     </div>
                     ${isArmorSet ? "" : `<div class="equipment-db-card-actions">
@@ -8344,9 +8388,9 @@ function renderEquipmentDbCards() {
                       ${isArmor ? "" : `<p class="equipment-db-traits-title">特性</p>${traitsHtml}`}
                       <div class="equipment-db-detail-section">
                         <p class="equipment-db-traits-title">白宝箱ドロップモンスター</p>
-                        ${isArmor ? armorWhiteBoxDropHtml : weaponWhiteBoxDropHtml}
+                        ${isArmorSet ? armorWhiteBoxDropHtml : singleWhiteBoxDropHtml}
                       </div>
-                      ${buildIndividualPageActionLink("個別ページを開く", getEquipmentIndividualPageUrl(entry.equipmentName))}
+                      ${buildIndividualPageActionLink("個別ページを開く", entry.isSinglePart ? buildStaticIndividualPageUrl("equipment", entry.equipmentName) : getEquipmentIndividualPageUrl(entry.equipmentName))}
                     </div>
                   </article>
                 `;
@@ -11055,7 +11099,7 @@ function getArmorSetPartCandidates(setName, part) {
   return state.equipments.filter((equipment) => {
     if (String(equipment?.category || "").trim() !== normalizedPart) return false;
     if (!["防具職人", "裁縫職人"].includes(String(equipment?.craftsman || "").trim())) return false;
-    return String(equipment?.name || "").trim().startsWith(setBaseName);
+    return matchesArmorSet(normalizedSetName, String(equipment?.name || "").trim(), equipment.equipmentLevel);
   });
 }
 
@@ -11239,6 +11283,7 @@ function applySiteSearchNavigation(entry) {
     isEquipmentDbTypeExplicitAll = false;
     expandedEquipmentDbId = "";
     equipmentDbNameKeyword = keyword;
+    equipmentDbMonsterKeyword = "";
     switchTab("equipment-db");
     navigateByFeatureRoute({ tab: "equipment-db", equipmentSearch: keyword, equipmentId: "", materialKey: "" });
     renderEquipmentDbCards();
@@ -13266,7 +13311,7 @@ function applyAppRouteFromUrl() {
     equipmentDbMonsterKeyword = "";
     expandedEquipmentDbId = "";
   }
-  const directEquipmentNameParam = String(tab === "equipment-db" ? params.get("name") || "" : "").trim();
+  const directEquipmentNameParam = String(tab === "equipment-db" ? params.get("name") || params.get("q") || "" : "").trim();
   const equipmentSearchParam = String(params.get("equipmentSearch") || directEquipmentNameParam).trim();
   if (equipmentSearchParam) {
     equipmentDbNameKeyword = equipmentSearchParam;
@@ -14659,6 +14704,7 @@ async function openEquipmentDbFromMonsterWhiteBox(itemName) {
   selectedEquipmentDbType = getEquipmentDbTypeForWhiteBoxItem(normalizedName, equipmentGroup);
   expandedEquipmentDbId = "";
   equipmentDbNameKeyword = normalizedName;
+  equipmentDbMonsterKeyword = "";
   pendingEquipmentDbFocusName = normalizedName;
   pendingEquipmentDbAutoOpenName = normalizedName;
   isEquipmentDbNameSearchOpen = true;
@@ -16532,7 +16578,8 @@ if (equipmentDbListWrap) {
       event.preventDefault();
       event.stopPropagation();
       const targetEntry = findEquipmentDbEntryById(profitButton.dataset.equipmentDbOpenProfit);
-      if (targetEntry) openProfitFromEquipmentDb(targetEntry);
+      if (targetEntry?.isSinglePart) openProfitFromEquipmentId(targetEntry.recipeId);
+      else if (targetEntry) openProfitFromEquipmentDb(targetEntry);
       return;
     }
 
