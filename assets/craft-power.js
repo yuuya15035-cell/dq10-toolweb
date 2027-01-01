@@ -95,6 +95,81 @@
     return [...new Set(data.get("1000℃").map((n) => Math.ceil(n * (1000 + temp) / 2000)))];
   }
 
+  // セット内で布が異なるため、部位ごとの正式な品名で照合する。
+  const fabrics = new Map([
+    ["再生布", {
+      color: "green", title: "再生布（緑）", summary: "4手ごとに1マスが12〜16回復",
+      detail: "基準値に対して最も縫い進んだ1マスが<strong>12〜16回復</strong>します。未着手のマスと黄色いマス（誤差±4以内）は対象外です。",
+      example: "基準値100に対して114まで縫った場合、14戻ればぴったり100です。",
+    }],
+    ["虹布", {
+      color: "rainbow", title: "虹布（集中力変化）", summary: "消費半減と1.5倍＋会心率アップが交互",
+      detail: "5・13・21手目…は<strong>消費集中力が半分</strong>。<br>9・17・25手目…は<strong>消費集中力が1.5倍</strong>になり、会心率も上がります。",
+      example: "「ぬう」の消費集中力は通常5、半減時は3、会心率アップ時は8です。",
+    }],
+    ["ピンク布", {
+      color: "pink", title: "ピンク布（会心布・光布）", summary: "光る1マスは威力2倍・会心率アップ",
+      detail: "黄色いマス以外からランダムに1マスが光ります。その手で光ったマスを縫うと、<strong>威力が2倍</strong>になり、会心率も上がります。",
+      example: "会心が出なくても威力は2倍です。残りが少ないマスの縫いすぎに注意しましょう。",
+    }],
+    ["通常布", {
+      color: "plain", title: "通常布（黄）", summary: "布による特殊効果なし",
+      detail: "布による回復や消費集中力の変化、マスの発光はありません。",
+    }],
+  ]);
+  let fabricByName;
+  let loadingFabrics = false;
+
+  function updateFabric() {
+    const button = host.querySelector(".cp-fabric");
+    if (!button || job !== "裁縫") return;
+    const type = fabricByName?.get(equipment.name);
+    const info = fabrics.get(type);
+    const status = fabricByName ? "布の種類は未確認" : loadingFabrics ? "布の種類を確認中" : "布の種類を取得できません";
+    button.dataset.color = info?.color || "";
+    button.innerHTML = info
+      ? `<strong>${type}</strong><span>${info.summary}</span><b>詳細 ›</b>`
+      : `<span>${status}</span><b>布の効果一覧 ›</b>`;
+  }
+
+  async function loadFabrics() {
+    if (fabricByName || loadingFabrics) return;
+    loadingFabrics = true;
+    try {
+      const lines = await fetchCsvLines("data/sewing_fabrics.csv?v=20270101");
+      const data = new Map();
+      if (lines[0] !== "item_name,fabric" || lines.length < 2) throw new Error("布の一覧が不正です");
+      for (const line of lines.slice(1)) {
+        const fields = parseCsvLine(line);
+        const [name, type] = fields;
+        if (fields.length !== 2 || !name || data.has(name) || !fabrics.has(type)) throw new Error("布のデータが不正です");
+        data.set(name, type);
+      }
+      fabricByName = data;
+    } catch (error) {
+      console.warn("裁縫の布を読み込めませんでした", error);
+    } finally {
+      loadingFabrics = false;
+      updateFabric();
+      if (modal.open && modal.querySelector(".cp-fabrics")) renderFabrics();
+    }
+  }
+
+  function renderFabrics() {
+    const current = fabricByName?.get(equipment.name);
+    const ordered = [...fabrics].sort(([a], [b]) => Number(b === current) - Number(a === current));
+    const status = current || (fabricByName ? "布の種類は未確認" : loadingFabrics ? "確認中" : "布の種類を取得できません");
+    modal.querySelector(".cp-fabrics").innerHTML = `
+      <p class="cp-item">${escapeHtml(equipment.name)}　／　${status}</p>
+      <p class="cp-hint">特殊効果は4手ごとに発動します（5・9・13・17手目…の開始時）。</p>
+      ${ordered.map(([type, info]) => `
+        <section data-color="${info.color}"${type === current ? ' class="cp-selected"' : ""}>
+          <h4>${info.title}${type === current ? "<small>選択中</small>" : ""}</h4>
+          <p>${info.detail}</p>
+          ${info.example ? `<p class="cp-note">${info.example}</p>` : ""}
+        </section>`).join("")}`;
+  }
+
   function renderQuick() {
     const cfg = settings[job];
     const forge = job === "鍛冶";
@@ -114,8 +189,10 @@
         ${forge ? `<label>温度 <select id="cp-temp">${options(cfg.columns, temperature)}</select></label>` : ""}
         <button type="button" class="cp-more" aria-haspopup="dialog">数値を選んで詳細を見る ›</button>
       </div>
+      ${job === "裁縫" ? '<button type="button" class="cp-fabric" aria-haspopup="dialog"></button>' : ""}
       <table class="cp-table"><thead><tr><th scope="col">${actionLabel()}</th>${columns.map((c) => `<th scope="col">${c}</th>`).join("")}</tr></thead>
       <tbody>${rows}</tbody></table>`;
+    if (job === "裁縫") updateFabric();
     host.hidden = false;
   }
 
@@ -158,6 +235,17 @@
     const button = event.target.closest("button") || row?.querySelectorAll("button")[defaultIndex] ||
       (event.target.closest(".cp-table, #craftPowerTitle") && host.querySelector(".cp-more"));
     if (!button || modal.open) return;
+    if (button.matches(".cp-fabric")) {
+      opener = button;
+      void loadFabrics();
+      modal.innerHTML = `
+        <button type="button" class="bazaar-detail-modal-close" aria-label="閉じる" autofocus>×</button>
+        <h3 id="cp-title">布の種類と特殊効果</h3><div class="cp-fabrics" aria-live="polite"></div>`;
+      renderFabrics();
+      modal.showModal();
+      modal.scrollTop = 0;
+      return;
+    }
     if (!table) { void loadPower(); return; }
     const skills = Array.from(table.get(job).keys());
     const cfg = settings[job];
@@ -209,7 +297,11 @@
     if (modal.open && equipment?.id !== item?.id) modal.close();
     equipment = item;
     const next = jobs.get(item?.craftsman) || "";
-    if (next === job && !host.hidden) return;
+    if (next === "裁縫" && next !== job) void loadFabrics();
+    if (next === job && !host.hidden) {
+      if (job === "裁縫") updateFabric();
+      return;
+    }
     job = next;
     host.hidden = true;
     if (!job) return;

@@ -117,3 +117,32 @@ html:has(.cp-modal[open]) { overflow: hidden; }
   #craftPower[data-job="鍛冶"] .cp-head { justify-content: space-between; }
   #craftPower[data-job="鍛冶"] .cp-more { width: 100%; text-align: right; }
 }
+
+/* 裁縫の布。色に加えて種類名と効果も表示する。 */
+.cp-fabric, .cp-fabrics section { --cloth: #ece4d7; --ink: #624d39; }
+:is(.cp-fabric, .cp-fabrics section)[data-color="green"] { --cloth: #d7efdf; --ink: #185439; }
+:is(.cp-fabric, .cp-fabrics section)[data-color="pink"] { --cloth: #f9dce6; --ink: #8a2e53; }
+:is(.cp-fabric, .cp-fabrics section)[data-color="rainbow"] {
+  --cloth: linear-gradient(105deg,#f9dfe5,#faedbf,#d9f1e5,#dce8fc,#eadff7); --ink: #503061;
+}
+#craftPower .cp-fabric {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 39px;
+  margin: 5px 0 0; padding: 5px 8px; border-radius: 7px; border: 1px solid #d5c2a7;
+  background: #fffdf7; color: #422d1d; font-size: .83rem; line-height: 1.4;
+  text-align: left; cursor: pointer; white-space: normal;
+}
+#craftPower .cp-fabric:is(:hover,:focus-visible) { border-color: #936236; background: #fcf1dc; }
+.cp-fabric strong, .cp-fabrics h4 {
+  display: inline-block; background: var(--cloth); color: var(--ink); font-size: inherit;
+  padding: 3px 8px; border-radius: 4px; margin: 0; white-space: nowrap;
+}
+.cp-fabric b { margin-left: auto; white-space: nowrap; color: #764824; }
+.cp-fabrics section { margin-top: 10px; border-radius: 9px; padding: 10px 12px; background: #fffaf2; font-size: .9rem; }
+.cp-fabrics .cp-selected { box-shadow: inset 0 0 0 2px #ac7d48; background: #fffefb; }
+.cp-fabrics small { margin-left: 10px; font-size: .75rem; }
+.cp-fabrics p { margin: 5px 0 0; line-height: 1.55; }
+.cp-fabrics .cp-hint { margin-top: 10px; }
+@container (max-width: 480px) {
+  #craftPower .cp-fabric { font-size: .78rem; gap: 5px; padding: 5px; min-height: 44px; }
+  .cp-fabric strong { padding: 3px 5px; }
+}
