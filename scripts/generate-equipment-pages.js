@@ -314,6 +314,7 @@ function ensureSyntheticEquipment(equipmentByName, whiteBoxByItemName) {
 
 function getSetName(entry, setNames) {
   if (isArmorSetEntry(entry)) return entry.equipmentName;
+  if (!isArmorPartEntry(entry)) return "";
   if (entry?.setName) return entry.setName;
   return inferSetNameForItem(entry?.equipmentName, setNames);
 }
@@ -333,7 +334,7 @@ function getSetPartEntries(setName, equipmentByName, whiteBoxByItemName, recipes
   });
   return Array.from(names)
     .map((name) => equipmentByName.get(name))
-    .filter(Boolean)
+    .filter((part) => part && ARMOR_SLOT_TYPES.has(String(part.equipmentType || "")))
     .sort((a, b) => {
       const aIndex = ARMOR_SLOT_ORDER.indexOf(String(a.equipmentType || ""));
       const bIndex = ARMOR_SLOT_ORDER.indexOf(String(b.equipmentType || ""));

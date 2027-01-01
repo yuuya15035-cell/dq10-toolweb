@@ -17,6 +17,7 @@
   <style>
     body{margin:0;min-height:100vh;display:grid;place-items:center;font-family:"Yu Gothic","Hiragino Sans",Meiryo,sans-serif;color:#4b3523;background:radial-gradient(circle at 50% 26%,rgba(255,250,238,.92) 0%,rgba(244,226,194,.78) 46%,rgba(215,183,134,.62) 100%),#ead4ad}.entry-page-shell{width:min(760px,100%);box-sizing:border-box;padding:18px}.entry-page-card{border:1px solid rgba(145,94,45,.5);border-radius:14px;background:rgba(255,250,240,.96);box-shadow:0 10px 26px rgba(73,48,26,.14);padding:20px 22px}.entry-page-kicker{margin:0 0 6px;font-size:.82rem;color:#8a633f;font-weight:700}h1{margin:0 0 10px;font-size:clamp(1.35rem,5vw,2rem);color:#3a2415}.entry-page-description{margin:0;line-height:1.75;font-size:.96rem}.entry-page-note,.entry-page-status{margin:10px 0 0;color:#72563a;font-size:.86rem;line-height:1.6}.entry-page-links{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}.entry-page-links a,#entryPageFallbackLink{display:inline-flex;align-items:center;min-height:34px;padding:6px 12px;border:1px solid rgba(145,94,45,.42);border-radius:999px;color:#4b2f1c;background:rgba(255,246,226,.96);text-decoration:none;font-weight:700}.entry-page-fallback{margin:12px 0 0;font-size:.88rem}
   </style>
+  <link rel="stylesheet" href="/assets/page-guide.css" />
 </head>
 <body>
   <main class="entry-page-shell">
@@ -29,6 +30,18 @@
       <p id="entryPageStatus" class="entry-page-status">職人アシストを読み込み中です…</p>
       <nav class="entry-page-links" aria-label="関連ページ"><a href="/craft-guide/">詳しい使い方</a><a href="/bazaar/">素材バザー価格一覧</a><a href="/equipment/">装備情報</a><a href="/about/">このサイトについて</a></nav>
       <p class="entry-page-fallback"><a id="entryPageFallbackLink" href="../" hidden>トップページを開く</a></p>
+    </section>
+
+    <section class="page-guide" aria-label="このページの補足ガイド">
+      <details>
+        <summary>このページの使い方・注意点を見る</summary>
+        <div class="page-guide-body">
+          <h2>このページでできること</h2><p>装備・料理などの必要素材と単価から制作原価を計算し、星別の販売価格、道具代、制作数を変えて利益を試算できます。</p>
+          <h3>基本的な使い方</h3><p>職人と商材を選び、素材価格を確認。販売価格や道具費を入力して利益を比較します。基準値や技の数値早見表がある職人では、制作中の確認にも使えます。</p>
+          <h3>具体的な判断例</h3><p>例：素材原価50,000G、道具費を1個あたり2,000Gとし、販売価格80,000Gから5%の手数料を引くと手取り76,000G、利益は24,000Gです。作る前の損益分岐は52,000÷0.95≒54,737G。星ごとの実際の販売価格を入力して検討してください。相場は説明用で、成功率や売れ残りは保証しません。</p>
+          <h3>関連ツール</h3><ul><li><a href="/craft-guide/">職人アシストの詳しい使い方</a></li><li><a href="/bazaar/">素材バザー価格一覧</a></li><li><a href="/equipment/">装備情報</a></li></ul>
+        </div>
+      </details>
     </section>
   </main>
   <script src="../public/entry-loader.js" defer></script>
