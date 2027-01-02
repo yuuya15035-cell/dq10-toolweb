@@ -21,12 +21,12 @@ const MATERIAL_BASE_DIR = path.join(ROOT_DIR, "bazaar");
 const MONSTER_BASE_DIR = path.join(ROOT_DIR, "monster");
 let expectedEquipmentNames = new Set();
 
-const ARMOR_SLOT_ORDER = ["頭", "からだ上", "からだ下", "腕", "足", "小盾", "大盾", "盾"];
+const ARMOR_SLOT_ORDER = ["頭", "からだ上", "からだ下", "腕", "足"];
 const ARMOR_SLOT_TYPES = new Set(ARMOR_SLOT_ORDER);
 
 function readText(filePath, encoding = "utf8") {
   const bytes = fs.readFileSync(filePath);
-  if (encoding === "shift_jis") return new TextDecoder("shift_jis").decode(bytes).replace(/^\uFEFF/, "");
+  if (encoding === "shift_jis" && !(bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf)) return new TextDecoder("shift_jis").decode(bytes).replace(/^\uFEFF/, "");
   return bytes.toString("utf8").replace(/^\uFEFF/, "");
 }
 
@@ -291,14 +291,14 @@ function isArmorSetEntry(entry) {
 }
 
 function isArmorPartEntry(entry) {
-  return String(entry?.equipmentGroup || "") === "armor" || ARMOR_SLOT_TYPES.has(String(entry?.equipmentType || ""));
+  return ARMOR_SLOT_TYPES.has(String(entry?.equipmentType || ""));
 }
 
 function ensureSyntheticEquipment(equipmentByName, whiteBoxByItemName) {
   const setNames = Array.from(equipmentByName.values()).filter(isArmorSetEntry).map((entry) => entry.equipmentName);
   whiteBoxByItemName.forEach((whiteBox, itemName) => {
     if (equipmentByName.has(itemName)) return;
-    const setName = inferSetNameForItem(itemName, setNames);
+    const setName = ARMOR_SLOT_TYPES.has(String(whiteBox.itemSlot || "")) ? inferSetNameForItem(itemName, setNames) : "";
     equipmentByName.set(itemName, {
       equipmentName: itemName,
       equipmentGroup: setName ? "armor" : "weapon",
@@ -473,6 +473,7 @@ function buildEquipmentPageHtml(entry, context) {
   const isArmor = isArmorSetEntry(entry) || isArmorPartEntry(entry);
   const setEntry = setName ? context.equipmentByName.get(setName) : null;
   const displayEntry = isArmor && setEntry ? setEntry : entry;
+  const inheritsSetStats = isArmorPartEntry(entry) && Boolean(setEntry) && setEntry !== entry;
   const traits = Array.isArray(displayEntry.traits) ? displayEntry.traits : [];
 
   return `<!doctype html>
@@ -536,11 +537,11 @@ function buildEquipmentPageHtml(entry, context) {
       </div>
     </section>
     <section class="card">
-      <h2>性能</h2>
+      <h2>${inheritsSetStats ? "セット全体の性能" : "性能"}</h2>
       ${buildStatItems(displayEntry)}
     </section>
     <section class="card">
-      <h2>${isArmor ? "基本性能" : "基礎効果・特性"}</h2>
+      <h2>${inheritsSetStats ? "セット効果" : isArmor ? "基本性能" : "基礎効果・特性"}</h2>
       ${traits.length ? `<ul>${traits.map((trait) => `<li>${escapeHtml(trait)}</li>`).join("")}</ul>` : `<p class="empty">基礎効果・特性情報なし</p>`}
     </section>
     ${buildSetPartsHtml(setName, setPartEntries)}

@@ -173,8 +173,14 @@
     } else if (pageType === "\u30e2\u30f3\u30b9\u30bf\u30fc") {
       getStrongListLines(lines);
     } else if (pageType === "\u88c5\u5099") {
-      getSectionText(lines, "\u6027\u80fd", "\u6027\u80fd");
-      getSectionText(lines, "\u57fa\u672c\u6027\u80fd", ["\u57fa\u672c\u6027\u80fd", "\u57fa\u790e\u52b9\u679c", "\u30bb\u30c3\u30c8\u52b9\u679c"]);
+      const setStatsCard = findCardByTitle("セット全体の性能");
+      if (setStatsCard) {
+        getSectionText(lines, "セット全体の性能", "セット全体の性能");
+        getSectionText(lines, "セット効果", "セット効果");
+      } else {
+        getSectionText(lines, "性能", "性能");
+        getSectionText(lines, "基本性能", ["基本性能", "基礎効果", "セット効果"]);
+      }
       getTableLine(lines, "\u5fc5\u8981\u7d20\u6750");
       getSectionText(lines, "\u767d\u5b9d\u7bb1\u30c9\u30ed\u30c3\u30d7\u30e2\u30f3\u30b9\u30bf\u30fc", "\u767d\u5b9d\u7bb1");
     } else if (pageType === "\u30ec\u30b7\u30d4") {
