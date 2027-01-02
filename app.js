@@ -501,7 +501,7 @@ const CRYSTAL_SIMULATOR_TABS = Object.freeze([
   { id: "craft-alchemy", label: "装備作って錬金" },
 ]);
 const CRYSTAL_SIMULATOR_DEFAULTS = Object.freeze({
-  crystalUnitPrice: 3000,
+  crystalUnitPrice: 0,
   feeRate: 5,
   equipmentLevel: 42,
   star: 2,
@@ -524,6 +524,7 @@ const CRYSTAL_EQUIPMENT_EXCLUDED_CATEGORIES = new Set([
   "素材",
   "レシピ",
   "釣りどうぐ",
+  "つりざお",
   "ルアー",
   "ハウジング",
   "おしゃれ装備",
@@ -2289,6 +2290,8 @@ let pendingEquipmentDbAutoOpenName = "";
 let expandedEquipmentDbId = "";
 let presentCodesKeyword = "";
 let craftRecords = [];
+let editingCraftRecord = null;
+let previousCraftRecord = null;
 let selectedCraftRecordPeriod = "30";
 let selectedCraftRecordItemName = "";
 let craftRecordListDateKeyword = "";
@@ -2322,6 +2325,8 @@ let crystalSimulatorState = {
   equipmentLevel: CRYSTAL_SIMULATOR_DEFAULTS.equipmentLevel,
   star: CRYSTAL_SIMULATOR_DEFAULTS.star,
   crystalCount: 0,
+  toolCost: 0,
+  rolls: [],
   purchasePrice: CRYSTAL_SIMULATOR_DEFAULTS.purchasePrice,
   crystalUnitPrice: CRYSTAL_SIMULATOR_DEFAULTS.crystalUnitPrice,
   feeRate: CRYSTAL_SIMULATOR_DEFAULTS.feeRate,
@@ -2579,6 +2584,10 @@ const bazaarDetailModalHandle = getRequiredElementById("bazaarDetailModalHandle"
 const bazaarDetailModalBody = getRequiredElementById("bazaarDetailModalBody");
 const presentCodeListWrap = getRequiredElementById("presentCodeListWrap");
 const craftRecordForm = getRequiredElementById("craftRecordForm");
+const recordTool = document.getElementById("recordTool");
+const recordFee = document.getElementById("recordFee");
+const recordCancel = document.getElementById("recordCancel");
+const recordReuse = document.getElementById("recordReuse");
 const craftRecordDateInput = getRequiredElementById("craftRecordDateInput");
 const craftRecordItemInput = getRequiredElementById("craftRecordItemInput");
 const craftRecordTotalInput = getRequiredElementById("craftRecordTotalInput");
@@ -2919,8 +2928,40 @@ function getCrystalEquipmentListFallback() {
   return extractEquipmentListFromRecipeCsv(state.equipments || []);
 }
 
+// Join the equipment and recipe lists once per load. Armor sets are labels, not items.
+const crystalArmorSlots = new Set(["頭", "からだ上", "からだ下", "腕", "足"]);
+let crystalCatalog;
 function getCrystalEquipmentList() {
-  return Array.isArray(crystalEquipmentRecipeCache) ? crystalEquipmentRecipeCache : getCrystalEquipmentListFallback();
+  const recipes = crystalEquipmentRecipeCache || getCrystalEquipmentListFallback();
+  const db = getCrystalEquipmentData();
+  if (crystalCatalog?.recipes === recipes && crystalCatalog.db === db) return crystalCatalog.items;
+  const byName = new Map();
+  const sets = db.filter(e => e.equipmentType === "防具セット")
+    .map(e => ({level: Number(e.equipmentLevel), name: e.equipmentName, stem: normalizeArmorSeriesName(e.equipmentName)}))
+    .filter(e => e.stem).sort((a,b) => b.stem.length - a.stem.length);
+  function add(name, equipmentLevel, category, extra = {}) {
+    const armor = crystalArmorSlots.has(category);
+    const series = armor ? sets.find(x => x.level === equipmentLevel && name.startsWith(x.stem)) : null;
+    const armorSeriesName = armor ? series?.name || "その他" : "";
+    const type = category === "盾" ? "小盾" : normalizeWeaponCategoryName(category);
+    byName.set(name, {...extra, name, equipmentLevel, key: makeCrystalEquipmentKey(name, equipmentLevel),
+      category, equipmentGroup: armor ? "armor" : "weapon", equipmentType: armor ? category : type,
+      armorSeriesName, series: armorSeriesName || name});
+  }
+  for (const e of recipes) {
+    // Some older recipe rows list craft level in the equipment column.
+    const set = crystalArmorSlots.has(e.category) && sets.find(x => e.name.startsWith(x.stem));
+    const level = e.name === "さとりのころも" ? 70 :
+      e.equipmentLevel === 1 && set?.level === 7 ? 7 : e.equipmentLevel;
+    add(e.name, level, e.category, e);
+  }
+  for (const e of db) {
+    if (e.equipmentGroup !== "weapon" || !e.equipmentName || !e.equipmentType) continue;
+    add(e.equipmentName, Number(e.equipmentLevel), e.equipmentType, byName.get(e.equipmentName));
+  }
+  const items = Array.from(byName.values());
+  crystalCatalog = {recipes, db, items};
+  return items;
 }
 
 function getCrystalEquipmentDataFallback() {
@@ -2934,44 +2975,9 @@ function getCrystalEquipmentData() {
   return Array.isArray(crystalEquipmentDataCache) ? crystalEquipmentDataCache : getCrystalEquipmentDataFallback();
 }
 
-function getUniqueCrystalEquipmentDataRows() {
-  const equipmentMap = new Map();
-  getCrystalEquipmentData().forEach((entry) => {
-    const equipmentGroup = String(entry?.equipmentGroup || "").trim();
-    const equipmentName = String(entry?.equipmentName || "").trim();
-    const equipmentType = String(entry?.equipmentType || "").trim();
-    const equipmentLevel = Number(entry?.equipmentLevel);
-    if (!["weapon", "armor"].includes(equipmentGroup) || equipmentName === "" || !Number.isFinite(equipmentLevel)) return;
-    const key = `${equipmentGroup}:${equipmentLevel}:${equipmentType}:${equipmentName}`;
-    if (!equipmentMap.has(key)) {
-      equipmentMap.set(key, { equipmentGroup, equipmentName, equipmentType, equipmentLevel });
-    }
-  });
-  return Array.from(equipmentMap.values());
-}
-
-function getCrystalEquipmentDataEntryByName(equipmentName, equipmentLevel = null) {
-  const normalizedName = String(equipmentName || "").trim();
-  const normalizedLevel = equipmentLevel === null ? null : getCrystalEquipmentLevel(equipmentLevel);
-  if (normalizedName === "") return null;
-  return (
-    getUniqueCrystalEquipmentDataRows().find(
-      (entry) =>
-        entry.equipmentName === normalizedName &&
-        (normalizedLevel === null || Number(entry.equipmentLevel) === normalizedLevel) &&
-        entry.equipmentType !== "防具セット"
-    ) || null
-  );
-}
-
-function findArmorSeriesForCrystalEquipment(equipmentName, equipmentLevel) {
-  const normalizedName = String(equipmentName || "").trim();
-  const normalizedLevel = getCrystalEquipmentLevel(equipmentLevel);
-  if (normalizedName === "") return null;
-  const seriesList = getArmorSeriesByLevel(normalizedLevel)
-    .filter((series) => normalizedName.includes(series.baseName))
-    .sort((a, b) => b.baseName.length - a.baseName.length);
-  return seriesList[0] || null;
+function findArmorSeriesForCrystalEquipment(name, level) {
+  const part = getCrystalEquipmentList().find(x => x.name === name && x.equipmentLevel === level);
+  return part?.armorSeriesName ? {value:part.armorSeriesName} : null;
 }
 
 function getCrystalEquipmentSearchCandidates(keyword = crystalEquipmentSearchKeyword) {
@@ -2984,23 +2990,7 @@ function getCrystalEquipmentSearchCandidates(keyword = crystalEquipmentSearchKey
     const equipmentLevel = getCrystalEquipmentLevel(equipment?.equipmentLevel);
     if (equipmentName === "" || !normalizeSearchKeyword(equipmentName).includes(normalizedKeyword)) return;
 
-    const dataEntry = getCrystalEquipmentDataEntryByName(equipmentName, equipmentLevel);
-    const armorSeries = dataEntry ? null : findArmorSeriesForCrystalEquipment(equipmentName, equipmentLevel);
-    if (!dataEntry && !armorSeries) return;
-
-    const equipmentGroup = dataEntry?.equipmentGroup || "armor";
-    const equipmentType = dataEntry?.equipmentType || "防具";
-    const key = makeCrystalEquipmentKey(equipmentName, equipmentLevel);
-    if (!candidates.has(key)) {
-      candidates.set(key, {
-        key,
-        name: equipmentName,
-        equipmentLevel,
-        equipmentGroup,
-        equipmentType,
-        armorSeriesName: armorSeries?.value || "",
-      });
-    }
+    candidates.set(equipment.key, equipment);
   });
 
   return Array.from(candidates.values())
@@ -3061,8 +3051,7 @@ async function loadEquipmentRecipes() {
 }
 
 function getEquipmentLevels() {
-  const levels = new Set(getCrystalEquipmentData().map((equipment) => equipment.equipmentLevel).filter((level) => Number.isFinite(level)));
-  levels.add(getCrystalEquipmentLevel(crystalSimulatorState.equipmentLevel));
+  const levels = new Set(getCrystalEquipmentList().map(e => e.equipmentLevel));
   return Array.from(levels).sort((a, b) => a - b);
 }
 
@@ -3095,21 +3084,9 @@ function filterEquipmentsByLevel(level) {
 }
 
 function getArmorSeriesByLevel(level) {
-  const normalizedLevel = getCrystalEquipmentLevel(level);
-  return getCrystalEquipmentData()
-    .filter(
-      (entry) =>
-        String(entry?.equipmentGroup || "").trim() === "armor" &&
-        Number(entry?.equipmentLevel) === normalizedLevel &&
-        String(entry?.equipmentType || "").trim() === "防具セット" &&
-        String(entry?.equipmentName || "").trim() !== ""
-    )
-    .map((entry) => ({
-      value: String(entry.equipmentName || "").trim(),
-      label: formatArmorSeriesDisplayName(entry.equipmentName),
-      baseName: normalizeArmorSeriesName(entry.equipmentName),
-    }))
-    .sort((a, b) => a.label.localeCompare(b.label, "ja"));
+  const names = new Set(filterEquipmentsByLevel(level).map(e => e.armorSeriesName).filter(Boolean));
+  return [...names].map(value => ({value, label: value === "その他" ? value : formatArmorSeriesDisplayName(value)}))
+    .sort((a,b) => a.label.localeCompare(b.label, "ja"));
 }
 
 function detectArmorPartType(equipmentName, category = "") {
@@ -3142,48 +3119,19 @@ function sortArmorParts(parts) {
 
 function getArmorPartsBySeries(level, seriesName) {
   const normalizedLevel = getCrystalEquipmentLevel(level);
-  const baseName = normalizeArmorSeriesName(seriesName);
-  if (!baseName) return [];
-  const parts = filterEquipmentsByLevel(normalizedLevel)
-    .filter((equipment) => String(equipment.category || "").trim() !== "防具セット" && String(equipment.name || "").includes(baseName))
-    .map((equipment) => ({
-      ...equipment,
-      partType: detectArmorPartType(equipment.name, equipment.category),
-    }));
-  return sortArmorParts(parts);
+  return sortArmorParts(filterEquipmentsByLevel(normalizedLevel)
+    .filter(e => e.equipmentGroup === "armor" && e.armorSeriesName === seriesName)
+    .map(e => ({...e, partType: detectArmorPartType(e.name, e.category)})));
 }
 
 function getWeaponTypesByLevel(level) {
-  const normalizedLevel = getCrystalEquipmentLevel(level);
-  const typeSet = new Set(
-    getCrystalEquipmentData()
-      .filter((entry) => String(entry?.equipmentGroup || "").trim() === "weapon" && Number(entry?.equipmentLevel) === normalizedLevel)
-      .map((entry) => String(entry?.equipmentType || "").trim())
-      .filter(Boolean)
-  );
-  return Array.from(typeSet).sort(compareWeaponCategories);
+  return [...new Set(filterEquipmentsByLevel(level).filter(e => e.equipmentGroup === "weapon")
+    .map(e => e.equipmentType))].sort(compareWeaponCategories);
 }
 
 function getWeaponsByLevelAndType(level, weaponType) {
-  const normalizedLevel = getCrystalEquipmentLevel(level);
-  const normalizedType = String(weaponType || "").trim();
-  const weaponMap = new Map();
-  getCrystalEquipmentData()
-    .filter(
-      (entry) =>
-        String(entry?.equipmentGroup || "").trim() === "weapon" &&
-        Number(entry?.equipmentLevel) === normalizedLevel &&
-        String(entry?.equipmentType || "").trim() === normalizedType &&
-        String(entry?.equipmentName || "").trim() !== ""
-    )
-    .forEach((entry) => {
-      const name = String(entry.equipmentName || "").trim();
-      const key = makeCrystalEquipmentKey(name, entry.equipmentLevel);
-      if (!weaponMap.has(key)) {
-        weaponMap.set(key, { key, name, equipmentLevel: entry.equipmentLevel, category: entry.equipmentType, series: name });
-      }
-    });
-  return Array.from(weaponMap.values()).sort((a, b) => a.name.localeCompare(b.name, "ja"));
+  return filterEquipmentsByLevel(level).filter(e => e.equipmentGroup === "weapon" && e.equipmentType === weaponType)
+    .sort((a,b) => a.name.localeCompare(b.name, "ja"));
 }
 
 function getEquipmentSeriesByLevel(level) {
@@ -3208,6 +3156,8 @@ function getSelectedCrystalEquipment() {
 
 function ensureCrystalEquipmentSelection() {
   const currentLevel = getCrystalEquipmentLevel(crystalSimulatorState.equipmentLevel);
+  const kinds = filterEquipmentsByLevel(currentLevel).map(e => e.equipmentGroup);
+  if (!kinds.includes(crystalSimulatorState.equipmentKind) && kinds.length) crystalSimulatorState.equipmentKind = kinds[0];
   crystalSimulatorState.equipmentKind = normalizeEquipmentKind(crystalSimulatorState.equipmentKind);
 
   if (crystalSimulatorState.equipmentKind === "weapon") {
@@ -3328,7 +3278,7 @@ function applyCrystalEquipmentSearchSelection(candidateKey) {
   crystalEquipmentSearchKeyword = candidate.name;
   isCrystalEquipmentSearchExpanded = false;
   isCrystalEquipmentSearchCandidateListOpen = false;
-  applyCrystalAutoPrices({ forcePurchase: activeCrystalSimulatorTab !== "buy" });
+  applyCrystalAutoPrices();
   applyCrystalCraftMaterialCostIfAvailable();
   resetCrystalCountToEstimate();
   return true;
@@ -3378,12 +3328,13 @@ function calculateCrystalCount(options = {}) {
 }
 
 function getCrystalCountEstimateForCurrentState() {
-  return calculateCrystalCount({
-    equipmentLevel: crystalSimulatorState.equipmentLevel,
-    star: crystalSimulatorState.star,
-    alchemyGrade: "beginner",
-    alchemyResult: "success",
-  });
+  const {star, equipmentLevel, rolls} = crystalSimulatorState;
+  let total = getCrystalBaseCount(equipmentLevel, star);
+  for (let i = 0; i < star; i++) {
+    const [grade, result] = (rolls[i] || "beginner:success").split(":");
+    total += getCrystalAlchemyPoint(grade, result);
+  }
+  return Math.floor(total);
 }
 
 function resetCrystalCountToEstimate() {
@@ -3401,8 +3352,8 @@ function ensureCrystalCountInputValue() {
 }
 
 function getCrystalNetSale(amount) {
-  const rate = CRYSTAL_SIMULATOR_FIXED_FEE_RATE / 100;
-  return parseGoldInput(amount) * (1 - rate);
+  // Estimate one listing, with fractional G rounded down conservatively.
+  return Math.floor(parseGoldInput(amount) * (100 - CRYSTAL_SIMULATOR_FIXED_FEE_RATE) / 100) - 10;
 }
 
 function getCrystalJudgement(profit) {
@@ -3412,20 +3363,19 @@ function getCrystalJudgement(profit) {
 }
 
 function getCrystalRecommendation(crystalProfit, bazaarProfit) {
+  if (crystalProfit < 0 && bazaarProfit < 0) return "どちらも赤字";
   if (crystalProfit > bazaarProfit) return "結晶化";
   if (crystalProfit < bazaarProfit) return "バザー出品";
   return "どちらでも同じ";
 }
 
 function getCrystalMaterialPriceByName(materialName) {
-  const normalizedName = normalizeMaterialNameKey(materialName);
+  const normalizedName = normalizeMaterialNameKey(materialName === "まだらクモ糸" ? "まだらくも糸" : materialName);
   if (normalizedName === "") return 0;
   const bazaarRow = bazaarRowByMaterialName.get(normalizedName);
   const bazaarPrice = getPreferredBazaarUnitPrice(bazaarRow);
   if (Number.isFinite(bazaarPrice)) return bazaarPrice;
-  const material = (state.materials || []).find((row) => normalizeMaterialNameKey(row?.name) === normalizedName);
-  const materialPrice = Number(material?.price || 0);
-  return Number.isFinite(materialPrice) ? materialPrice : 0;
+  return 0;
 }
 
 function getRecipeByEquipmentName(equipmentName) {
@@ -3483,7 +3433,7 @@ function calculateCraftMaterialCost(equipmentName = crystalSimulatorState.equipm
 
 function updateCraftAlchemyCost() {
   const cost = calculateCraftMaterialCost(crystalSimulatorState.equipmentName);
-  crystalSimulatorState.materialCost = cost.totalCost;
+  crystalSimulatorState.materialCost = cost.missingMaterials.length || !cost.materials.length ? "" : cost.totalCost;
   return cost;
 }
 
@@ -3492,34 +3442,56 @@ function getCrystalUnitPriceFromBazaar() {
   return price > 0 ? price : CRYSTAL_SIMULATOR_DEFAULTS.crystalUnitPrice;
 }
 
-function getCrystalEquipmentBazaarPrice(equipmentName, star) {
-  const normalizedName = String(equipmentName || "").trim();
-  const normalizedStar = getStarCount(star);
-  if (normalizedName === "" || normalizedStar === 0) return 0;
-  const matchedRow = (bazaarEquipmentPrices || []).find((row) => String(row?.itemName || "").trim() === normalizedName && Number(row?.star) === normalizedStar);
-  const price = Number(matchedRow?.todayPrice);
-  return Number.isFinite(price) ? Math.max(0, Math.round(price)) : 0;
+function crystalPriceHint() {
+  const s = crystalSimulatorState;
+  const row = bazaarEquipmentPrices.find(e => e.itemName === s.equipmentName && Number(e.star) === s.star);
+  return row?.todayPrice > 0 && row.updatedAt ? `参考：${escapeHtml(row.updatedAt.slice(0,10))} 時点 ${formatCrystalGold(row.todayPrice)}（更新停止中）` : "";
 }
 
-function applyCrystalAutoPrices(options = {}) {
-  const { forcePurchase = true, forceCrystal = false } = options;
-  if (forcePurchase && activeCrystalSimulatorTab !== "buy") {
-    crystalSimulatorState.purchasePrice = getCrystalEquipmentBazaarPrice(crystalSimulatorState.equipmentName, crystalSimulatorState.star);
+let crystalPriceManual = false;
+function applyCrystalAutoPrices({forcePurchase = true} = {}) {
+  if (forcePurchase) {
+    Object.assign(crystalSimulatorState, {purchasePrice:0, bazaarListingPrice:0, toolCost:0, rolls:[]});
   }
-  if (forceCrystal || parseGoldInput(crystalSimulatorState.crystalUnitPrice) <= 0 || crystalSimulatorState.crystalUnitPrice === CRYSTAL_SIMULATOR_DEFAULTS.crystalUnitPrice) {
-    crystalSimulatorState.crystalUnitPrice = getCrystalUnitPriceFromBazaar();
-  }
+  if (!crystalPriceManual) crystalSimulatorState.crystalUnitPrice = getCrystalUnitPriceFromBazaar() || "";
+}
+
+// https://hiroba.dqx.jp/sc/public/playguide/renkin_tsubo/ and /renkin_lamp/
+function fitsCrystalSlot(effect, item) {
+  if (!item) return false;
+  const slot = item.category;
+  const shield = ["盾","小盾","大盾"].includes(slot);
+  const weapon = item.equipmentGroup === "weapon" && !shield;
+  const staff = ["スティック","両手杖"].includes(slot);
+  const arm = slot === "腕", head = slot === "頭", upper = slot === "からだ上", lower = slot === "からだ下";
+  if (effect.startsWith("攻撃時1％で急所突き")) return ["どくばり","ブラッドピック"].includes(item.name);
+  if (/^こうげき力/.test(effect)) return weapon;
+  if (/^(かいしん率|攻撃時2％で(ヘナトス|ルカニ))/.test(effect)) return arm || (weapon && !staff);
+  if (/^(しゅび力|こうげき魔力|かいふく魔力)/.test(effect)) return upper || lower;
+  if (/^(最大HP|最大MP|おびえ)/.test(effect)) return head;
+  if (/^(眠り|マヒ|混乱|封印|幻惑)/.test(effect)) return head || lower;
+  if (/^即死/.test(effect)) return head || upper;
+  if (/^(呪い|ブレス耐性|攻撃呪文耐性)/.test(effect)) return shield || upper;
+  if (/^(盾ガード|しばり)/.test(effect)) return shield;
+  if (/^(きようさ|攻撃時2％で眠り)/.test(effect)) return arm;
+  if (/^(すばやさ|おもさ|身かわし|転び|踊らされ)/.test(effect)) return slot === "足";
+  if (/^おしゃれさ/.test(effect)) return ["短剣","斧","オノ","爪","ツメ","鞭","ムチ","扇","ブーメラン","ハンマー","弓","スティック","両手杖","足"].includes(slot);
+  if (/^MP吸収率/.test(effect)) return staff;
+  if (/^MP吸収ガード/.test(effect)) return staff || lower;
+  if (/^(呪文発動速度|MP消費しない率|呪文ぼうそう率)/.test(effect)) return staff || slot === "鎌" || arm;
+  return false;
 }
 
 function loadAlchemyRecipes() {
   const equipmentById = new Map((state.equipments || []).map((equipment) => [equipment.id, equipment]));
+  const item = getSelectedCrystalEquipment();
   const recipeGroups = new Map();
-
   (state.recipes || []).forEach((row) => {
     const equipment = equipmentById.get(row.equipmentId);
     const craftsman = String(equipment?.craftsman || "").trim();
     const category = String(equipment?.category || "").trim();
     if ((craftsman !== "ツボ職人" && craftsman !== "ランプ職人") || category !== "初級") return;
+    if (!fitsCrystalSlot(equipment.name, item)) return;
     const group = recipeGroups.get(row.equipmentId) || {
       id: row.equipmentId,
       type: craftsman === "ツボ職人" ? "tsubo" : "lamp",
@@ -3535,10 +3507,12 @@ function loadAlchemyRecipes() {
     const cost = unitPrice * quantity;
     group.materials.push({ materialName, quantity, unitPrice, cost });
     group.unitCost += cost;
+    if (!unitPrice || !quantity) group.incomplete = true;
     recipeGroups.set(row.equipmentId, group);
   });
 
   return Array.from(recipeGroups.values()).sort((a, b) => {
+    if (!!a.incomplete !== !!b.incomplete) return a.incomplete ? 1 : -1;
     if (a.unitCost !== b.unitCost) return a.unitCost - b.unitCost;
     return a.effectName.localeCompare(b.effectName, "ja");
   });
@@ -3554,7 +3528,7 @@ function getSelectedAlchemyRecipe() {
   if (!selected) {
     selected = recipes[0] || null;
   }
-  if (selected && !crystalSimulatorState.alchemyRecipeId) {
+  if (selected) {
     crystalSimulatorState.alchemyRecipeId = selected.id;
     crystalSimulatorState.alchemyEffectName = selected.effectName;
     crystalSimulatorState.alchemyUnitCost = selected.unitCost;
@@ -3586,7 +3560,7 @@ function calculateBuyAlchemy() {
   const recipe = getSelectedAlchemyRecipe();
   const star = getStarCount(crystalSimulatorState.star);
   const alchemyMaterialCost = (Number(recipe?.unitCost) || 0) * star;
-  const totalCost = parseGoldInput(crystalSimulatorState.purchasePrice) + alchemyMaterialCost;
+  const totalCost = parseGoldInput(crystalSimulatorState.purchasePrice) + alchemyMaterialCost + crystalSimulatorState.toolCost;
   const crystalCount = getCrystalCountForCurrentState();
   const crystalProfit = getCrystalNetSale(crystalSimulatorState.crystalUnitPrice * crystalCount) - totalCost;
   const bazaarProfit = getCrystalNetSale(crystalSimulatorState.bazaarListingPrice) - totalCost;
@@ -3607,7 +3581,7 @@ function calculateCraftAlchemy() {
   const star = getStarCount(crystalSimulatorState.star);
   const productionCost = parseGoldInput(crystalSimulatorState.materialCost);
   const alchemyMaterialCost = (Number(recipe?.unitCost) || 0) * star;
-  const totalCost = productionCost + alchemyMaterialCost;
+  const totalCost = productionCost + alchemyMaterialCost + crystalSimulatorState.toolCost;
   const crystalCount = getCrystalCountForCurrentState();
   const crystalProfit = getCrystalNetSale(crystalSimulatorState.crystalUnitPrice * crystalCount) - totalCost;
   const bazaarProfit = getCrystalNetSale(crystalSimulatorState.bazaarListingPrice) - totalCost;
@@ -3653,7 +3627,7 @@ function renderEquipmentKindSelect() {
     <label class="field crystal-field">
       <span>武器 / 防具</span>
       <select data-crystal-field="equipmentKind">
-        ${getEquipmentKindOptions()
+        ${getEquipmentKindOptions().filter(o => filterEquipmentsByLevel(crystalSimulatorState.equipmentLevel).some(e => e.equipmentGroup === o.value))
           .map((option) => `<option value="${option.value}" ${crystalSimulatorState.equipmentKind === option.value ? "selected" : ""}>${escapeHtml(option.label)}</option>`)
           .join("")}
       </select>
@@ -3786,23 +3760,35 @@ function renderCrystalEquipmentSearchCandidates() {
 
 function renderCrystalInputField(name, label, options = {}) {
   const type = options.type || "number";
-  const value = crystalSimulatorState[name] ?? "";
+  const value = crystalSimulatorState[name] || "";
   const min = options.min ?? 0;
   const step = options.step ?? 1;
   const placeholder = options.placeholder ? ` placeholder="${escapeHtml(options.placeholder)}"` : "";
   const inputMode = type === "number" ? ` inputmode="numeric"` : "";
-  return `<label class="field crystal-field"><span>${escapeHtml(label)}</span><input data-crystal-field="${escapeHtml(name)}" type="${escapeHtml(type)}" min="${min}" step="${step}" value="${escapeHtml(value)}"${placeholder}${inputMode} /></label>`;
+  return `<label class="field crystal-field"><span>${escapeHtml(label)}</span><input data-crystal-field="${escapeHtml(name)}" type="${escapeHtml(type)}" min="${min}" step="${step}" value="${escapeHtml(value)}"${placeholder}${inputMode} />${options.note ? `<small>${options.note}</small>` : ""}</label>`;
 }
 
 function renderCrystalCountField() {
   ensureCrystalCountInputValue();
-  return `
-    <label class="field crystal-field crystal-count-field">
-      <span>結晶数</span>
-      <input data-crystal-field="crystalCount" type="number" min="0" step="1" value="${escapeHtml(crystalSimulatorState.crystalCount)}" inputmode="numeric" />
-      <small>装備・星数から目安を自動入力しています。実際の結晶数に合わせて変更できます。</small>
-    </label>
-  `;
+  const s = crystalSimulatorState;
+  const grades = activeCrystalSimulatorTab === "buy"
+    ? {beginner:"初級",intermediate:"中級",advanced:"上級"} : {beginner:"初級"};
+  const results = {failed:"失敗",success:"成功・パル",great:"大成功"};
+  const selectors = Array.from({length:s.star}, (_, i) => {
+    const selected = s.rolls[i] || "beginner:success";
+    const options = Object.entries(grades).flatMap(([grade, label]) =>
+      Object.entries(results).map(([result, text]) => {
+        const key = grade + ":" + result;
+        return `<option value="${key}" ${key === selected ? "selected" : ""}>${label}・${text}</option>`;
+      })).join("");
+    return `<label>${i+1}枠目<select data-roll="${i}">${options}</select></label>`;
+  }).join("");
+  return `<div class="crystal-field crystal-count-field">
+    <label class="field"><span>結晶数（使い込み度100）</span>
+    <input data-crystal-field="crystalCount" type="number" min="1" step="1" value="${s.crystalCount || ""}" inputmode="numeric" /></label>
+    <details><summary>錬金結果から再計算</summary>${selectors}
+    <button type="button" data-estimate>結晶数を再計算</button></details>
+    <small>初期値は全枠が初級成功。実物の個数を直接入力できます。</small></div>`;
 }
 
 function renderCrystalMaterialBreakdown() {
@@ -3828,8 +3814,8 @@ function renderCrystalMaterialBreakdown() {
                           <article class="crystal-material-breakdown-item ${material.isMissingPrice ? "is-missing-price" : ""}">
                             <p class="crystal-material-breakdown-name">${escapeHtml(material.materialName)} × ${escapeHtml(material.quantity)}</p>
                             <p class="crystal-material-breakdown-price">
-                              <span>${formatCrystalGold(material.unitPrice)}</span>
-                              <span>小計 ${formatCrystalGold(material.subtotal)}</span>
+                              <span>${material.isMissingPrice ? "価格未取得" : formatCrystalGold(material.unitPrice)}</span>
+                              <span>小計 ${material.isMissingPrice ? "—" : formatCrystalGold(material.subtotal)}</span>
                             </p>
                           </article>
                         `
@@ -3837,7 +3823,7 @@ function renderCrystalMaterialBreakdown() {
                       .join("")
                   : `<p class="site-search-empty assist-search-empty">この装備の素材レシピが見つかりません。</p>`
               }
-              <p class="crystal-material-breakdown-total">合計: <strong>${formatCrystalGold(breakdown.totalCost)}</strong></p>
+              <p class="crystal-material-breakdown-total">合計: <strong>${!hasMaterials || breakdown.missingMaterials.length ? "未確定" : formatCrystalGold(breakdown.totalCost)}</strong></p>
             </div>`
           : ""
       }
@@ -3858,11 +3844,16 @@ function renderCrystalStarField() {
   `;
 }
 
+function crystalUnitNote() {
+  const row = bazaarRowByMaterialName.get(normalizeMaterialNameKey("汗と涙の結晶"));
+  return crystalPriceManual ? "手入力" : row?.updatedAt ? escapeHtml(row.updatedAt) + " 時点" : "";
+}
+
 function renderCrystalCommonFields() {
   return `
     ${renderCrystalEquipmentSelector()}
     ${renderCrystalStarField()}
-    ${renderCrystalInputField("crystalUnitPrice", "結晶単価")}
+    ${renderCrystalInputField("crystalUnitPrice", "結晶単価", {note: crystalUnitNote()})}
   `;
 }
 
@@ -3876,7 +3867,7 @@ function renderAlchemyRecipeSelector() {
         <select data-crystal-field="alchemyRecipeId">
           ${recipes.length === 0 ? `<option value="">候補なし</option>` : ""}
           ${recipes
-            .map((recipe) => `<option value="${escapeHtml(recipe.id)}" ${selectedRecipe?.id === recipe.id ? "selected" : ""}>${escapeHtml(recipe.typeLabel)}: ${escapeHtml(recipe.effectName)}（${formatCrystalGold(recipe.unitCost)} / 回）</option>`)
+            .map((recipe) => `<option value="${escapeHtml(recipe.id)}" ${selectedRecipe?.id === recipe.id ? "selected" : ""}>${escapeHtml(recipe.typeLabel)}: ${escapeHtml(recipe.effectName)}（${recipe.incomplete ? "価格未取得" : formatCrystalGold(recipe.unitCost)} / 回）</option>`)
             .join("")}
         </select>
       </label>
@@ -3935,64 +3926,59 @@ function collectCrystalSimulatorFormValues() {
 }
 
 function switchCrystalSimulatorTab(tabId) {
-  if (!CRYSTAL_SIMULATOR_TABS.some((tab) => tab.id === tabId)) return;
+  if (tabId === activeCrystalSimulatorTab || !CRYSTAL_SIMULATOR_TABS.some((tab) => tab.id === tabId)) return;
   collectCrystalSimulatorFormValues();
   activeCrystalSimulatorTab = tabId;
-  if (activeCrystalSimulatorTab === "buy") {
-    crystalSimulatorState.purchasePrice = 0;
-  } else if (activeCrystalSimulatorTab === "buy-alchemy") {
-    applyCrystalAutoPrices({ forcePurchase: true });
-  } else if (activeCrystalSimulatorTab === "craft-alchemy") {
-    isCrystalCraftMaterialCostManual = false;
-    updateCraftAlchemyCost();
-  }
+  isCrystalCraftMaterialCostManual = false;
+  applyCrystalAutoPrices();
+  resetCrystalCountToEstimate();
   renderCrystalSimulator();
 }
 
 function buildCrystalSimulatorResultHtml() {
-  if (activeCrystalSimulatorTab === "buy") {
-    const result = calculateBuyCrystal();
-    return `
-      <div class="crystal-result-grid">
-        <p><span>結晶数</span><strong>${result.crystalCount}個</strong></p>
-        <p><span>結晶売却手取り</span><strong>${formatCrystalGold(result.crystalNetSales)}</strong></p>
-        <p><span>購入単価</span><strong>${formatCrystalGold(result.purchasePrice)}</strong></p>
-        <p><span>利益</span><strong class="${result.profit >= 0 ? "is-positive" : "is-negative"}">${formatCrystalGold(result.profit)}</strong></p>
-        <p><span>利益率</span><strong>${formatCrystalPercent(result.profitRate)}</strong></p>
-        <p><span>判定</span><strong>${escapeHtml(result.judgement)}</strong></p>
-      </div>
-    `;
+  const s = crystalSimulatorState;
+  const buy = activeCrystalSimulatorTab === "buy";
+  const craft = activeCrystalSimulatorTab === "craft-alchemy";
+  const wait = msg => `<p class="warning-text">計算保留：${msg}</p>`;
+  if (!getSelectedCrystalEquipment()) return wait("装備を選んでください。");
+  if (crystalSimulatorWrap?.querySelector("input[data-crystal-field]:invalid")) return wait("金額・個数は範囲内の整数で入力してください。");
+  if (!craft && !s.purchasePrice) return wait("実際の購入単価を入力してください。");
+  if (craft) {
+    const cost = calculateCraftMaterialCost();
+    if (!isCrystalCraftMaterialCostManual && (cost.missingMaterials.length || !cost.materials.length))
+      return wait("素材価格が不足しています。全素材を含む原価を入力してください。");
+    if (!s.materialCost) return wait("素材原価を入力してください。");
   }
-
-  if (activeCrystalSimulatorTab === "buy-alchemy") {
-    const result = calculateBuyAlchemy();
-    return `
-      <div class="crystal-result-grid">
-        <p><span>総原価</span><strong>${formatCrystalGold(result.totalCost)}</strong></p>
-        <p><span>錬金素材原価</span><strong>${formatCrystalGold(result.alchemyMaterialCost)}</strong></p>
-        <p><span>結晶数</span><strong>${result.crystalCount}個</strong></p>
-        <p><span>結晶化利益</span><strong class="${result.crystalProfit >= 0 ? "is-positive" : "is-negative"}">${formatCrystalGold(result.crystalProfit)}</strong></p>
-        <p><span>バザー出品利益</span><strong class="${result.bazaarProfit >= 0 ? "is-positive" : "is-negative"}">${formatCrystalGold(result.bazaarProfit)}</strong></p>
-        <p><span>おすすめ</span><strong>${escapeHtml(result.recommendation)}</strong></p>
-        <p><span>差額</span><strong>${formatCrystalGold(result.difference)}</strong></p>
-      </div>
-    `;
+  if (!buy) {
+    const recipe = getSelectedAlchemyRecipe();
+    if (!recipe || recipe.incomplete) return wait("錬金候補または錬金素材の価格を確認できません。");
   }
-
-  const result = calculateCraftAlchemy();
-  return `
-    <div class="crystal-result-grid">
-      <p><span>素材原価</span><strong>${formatCrystalGold(result.productionCost)}</strong></p>
-      <p><span>錬金素材原価</span><strong>${formatCrystalGold(result.alchemyMaterialCost)}</strong></p>
-      <p><span>総原価</span><strong>${formatCrystalGold(result.totalCost)}</strong></p>
-      <p><span>結晶数</span><strong>${result.crystalCount}個</strong></p>
-      <p><span>結晶化利益</span><strong class="${result.crystalProfit >= 0 ? "is-positive" : "is-negative"}">${formatCrystalGold(result.crystalProfit)}</strong></p>
-      <p><span>バザー出品利益</span><strong class="${result.bazaarProfit >= 0 ? "is-positive" : "is-negative"}">${formatCrystalGold(result.bazaarProfit)}</strong></p>
-      <p><span>おすすめ</span><strong>${escapeHtml(result.recommendation)}</strong></p>
-      <p><span>差額</span><strong>${formatCrystalGold(result.difference)}</strong></p>
-      <p><span>利益率</span><strong>${formatCrystalPercent(result.profitRate)}</strong></p>
-    </div>
-  `;
+  if (!s.crystalUnitPrice || !s.crystalCount) return wait("結晶単価と結晶数を入力してください。");
+  const r = buy ? calculateBuyCrystal() : craft ? calculateCraftAlchemy() : calculateBuyAlchemy();
+  const cost = buy ? r.purchasePrice : r.totalCost;
+  const profit = buy ? r.profit : r.crystalProfit;
+  const compare = !buy && s.bazaarListingPrice > 0;
+  const net = getCrystalNetSale(s.crystalUnitPrice * s.crystalCount);
+  if (![cost, profit, net, s.bazaarListingPrice].every(Number.isSafeInteger)) return wait("入力金額が大きすぎます。");
+  const cell = (label, value, amount) => `<p><span>${label}</span><strong class="${amount == null ? "" : amount < 0 ? "is-negative" : "is-positive"}">${value}</strong></p>`;
+  const rows = [
+    cell("結晶数", s.crystalCount + "個"), cell("結晶売却手取り", formatCrystalGold(net))
+  ];
+  if (!buy) {
+    rows.push(cell(craft ? "素材原価" : "購入単価", formatCrystalGold(craft ? s.materialCost : s.purchasePrice)),
+      cell("錬金素材原価", formatCrystalGold(r.alchemyMaterialCost)));
+    if (s.toolCost) rows.push(cell("道具代", formatCrystalGold(s.toolCost)));
+  }
+  rows.push(cell(buy ? "購入単価" : "総原価", formatCrystalGold(cost)),
+    cell(buy ? "利益" : "結晶化利益", formatCrystalGold(profit), profit),
+    cell("結晶化の利益率", formatCrystalPercent(profit / cost * 100)),
+    cell("損益分岐の結晶単価", formatCrystalGold(Math.ceil((cost + 10) * 100 / (95 * s.crystalCount)))));
+  if (buy) rows.push(cell("判定", r.judgement, profit));
+  if (compare) rows.push(cell("バザー出品利益", formatCrystalGold(r.bazaarProfit), r.bazaarProfit),
+    cell("差額（結晶化 − 出品）", formatCrystalGold(r.difference)),
+    cell("比較結果", r.recommendation, Math.max(profit,r.bazaarProfit)));
+  return `<div class="crystal-result-grid">${rows.join("")}</div>
+    <small>各売却は出品1回（10G）と手数料5％を控除。手取りは1G未満切り捨ての概算です。${!buy && !compare ? " 装備の出品価格を入れると比較できます。" : ""}</small>`;
 }
 
 function renderCrystalSimulatorResult() {
@@ -4010,7 +3996,7 @@ function renderCrystalSimulatorFormFields() {
       ${renderCrystalInputField("purchasePrice", "購入単価", { placeholder: "錬金済み装備の購入価格を入力" })}
       ${renderCrystalStarField()}
       ${renderCrystalCountField()}
-      ${renderCrystalInputField("crystalUnitPrice", "結晶単価")}
+      ${renderCrystalInputField("crystalUnitPrice", "結晶単価", {note: crystalUnitNote()})}
     `;
   }
 
@@ -4018,9 +4004,10 @@ function renderCrystalSimulatorFormFields() {
     return `
       ${renderCrystalCommonFields()}
       ${renderCrystalCountField()}
-      ${renderCrystalInputField("purchasePrice", "未錬金装備の購入価格")}
+      ${renderCrystalInputField("purchasePrice", "未錬金装備の購入価格", {note:crystalPriceHint(), placeholder:"実際の購入額"})}
       ${renderAlchemyRecipeSelector()}
-      ${renderCrystalInputField("bazaarListingPrice", "バザー出品価格")}
+      ${renderCrystalInputField("bazaarListingPrice", "装備の出品価格（任意）")}
+    ${renderCrystalInputField("toolCost", "道具代（1個分）", {placeholder:"0 G"})}
     `;
   }
 
@@ -4030,7 +4017,8 @@ function renderCrystalSimulatorFormFields() {
     ${renderCrystalInputField("materialCost", "素材原価")}
     ${renderCrystalMaterialBreakdown()}
     ${renderAlchemyRecipeSelector()}
-    ${renderCrystalInputField("bazaarListingPrice", "バザー出品価格")}
+    ${renderCrystalInputField("bazaarListingPrice", "装備の出品価格（任意）")}
+    ${renderCrystalInputField("toolCost", "道具代（1個分）", {placeholder:"0 G"})}
   `;
 }
 
@@ -4039,24 +4027,24 @@ function renderCrystalAutoDataInfoCard() {
     <section class="card crystal-auto-data-card" aria-label="自動反映データについて">
       <div class="crystal-auto-data-desktop">
         <h3>自動反映データについて</h3>
-        <p>このページでは、結晶単価・結晶数の目安・一部の装備価格を自動反映しています。</p>
+        <p>このページでは、結晶単価と結晶数の目安を自動入力します。購入単価は手入力です。</p>
         <ul class="crystal-auto-data-list">
           <li><strong>結晶単価</strong><span>素材バザー価格一覧の「汗と涙の結晶」価格を反映</span></li>
           <li><strong>結晶数</strong><span>装備レベル・できのよさを元に目安数を自動入力</span></li>
-          <li><strong>購入単価</strong><span>有名どころの結晶装備のみ、未錬金★★ / ★★★ の装備バザー価格を反映</span></li>
+          <li><strong>購入単価</strong><span>購入額は手入力。未錬金装備の過去価格は参考表示のみ</span></li>
           <li><strong>素材原価</strong><span>装備作成タブでは、レシピ素材と素材バザー価格から自動計算</span></li>
           <li><strong>錬金原価</strong><span>初級錬金レシピと素材バザー価格から自動計算</span></li>
         </ul>
         <p class="crystal-auto-data-note">素材価格は7:00〜23:00まで2時間ごとに更新しています。装備価格の自動更新は停止しています。自動反映される価格は更新時点の目安です。</p>
-        <p class="crystal-auto-data-caution">「装備買って結晶化」タブの購入単価は錬金済み装備を買う前提のため手入力です。結晶数も実際の錬金内容に合わせて変更できます。</p>
+        <p class="crystal-auto-data-caution">タブ・装備・星を変えると購入額・出品額・道具代・錬金結果はリセットされます。結晶数も実際の錬金内容に合わせて変更できます。</p>
       </div>
       <details class="crystal-auto-data-mobile">
         <summary>自動反映データについて</summary>
-        <p>結晶単価・結晶数の目安・一部の装備価格を自動反映しています。素材価格は2時間ごとに更新し、装備価格の自動更新は停止しています。実際のバザー価格に合わせて手入力で調整できます。</p>
+        <p>結晶単価と結晶数の目安を自動入力します。購入単価は手入力です。素材価格は2時間ごとに更新し、装備価格の自動更新は停止しています。実際のバザー価格に合わせて手入力で調整できます。</p>
         <ul class="crystal-auto-data-list">
           <li><strong>結晶単価</strong><span>汗と涙の結晶価格を反映</span></li>
           <li><strong>結晶数</strong><span>装備レベル・できのよさから目安を入力</span></li>
-          <li><strong>購入単価</strong><span>一部装備の未錬金★★ / ★★★価格を反映</span></li>
+          <li><strong>購入単価</strong><span>手入力（過去価格は参考表示）</span></li>
           <li><strong>素材原価</strong><span>レシピ素材と素材価格から計算</span></li>
           <li><strong>錬金原価</strong><span>初級錬金レシピから計算</span></li>
         </ul>
@@ -4067,10 +4055,10 @@ function renderCrystalAutoDataInfoCard() {
 
 function renderCrystalSimulator() {
   if (!crystalSimulatorWrap) return;
-  if (!hasLoadedBazaarPrices && !isBazaarLoading) {
+  if (!hasLoadedBazaarPrices && !isBazaarLoading && !bazaarLoadError) {
     void ensureBazaarPricesLoaded();
   }
-  if (!hasLoadedBazaarEquipmentPrices && !isBazaarEquipmentLoading) {
+  if (!hasLoadedBazaarEquipmentPrices && !isBazaarEquipmentLoading && !bazaarEquipmentLoadError) {
     void ensureBazaarEquipmentPricesLoaded();
   }
   if (!Array.isArray(crystalEquipmentDataCache) && !crystalEquipmentDataLoadPromise) {
@@ -4083,9 +4071,9 @@ function renderCrystalSimulator() {
       if (activeTabId === "crystal-simulator") renderCrystalSimulator();
     });
   }
-  getSelectedAlchemyRecipe();
   ensureCrystalEquipmentSelection();
-  applyCrystalAutoPrices({ forcePurchase: activeCrystalSimulatorTab !== "buy" && parseGoldInput(crystalSimulatorState.purchasePrice) <= 0 });
+  getSelectedAlchemyRecipe();
+  applyCrystalAutoPrices({forcePurchase:false});
   if (activeCrystalSimulatorTab === "craft-alchemy" && !isCrystalCraftMaterialCostManual) {
     updateCraftAlchemyCost();
   }
@@ -8546,6 +8534,8 @@ function normalizeCraftRecord(record) {
     star2: toNonNegativeInteger(record?.star2),
     star3: toNonNegativeInteger(record?.star3),
     unitCost,
+    toolCost: toNonNegativeNumber(record?.toolCost ?? record?.tool_cost),
+    deductFee: [true, 1, "1", "true"].includes(record?.deductFee ?? record?.deduct_fee),
     star0Sales,
     star1Sales,
     star2Sales,
@@ -8594,6 +8584,7 @@ function getCraftRecordDurationSecondsBetween(startTime, endTime) {
 }
 
 function getCraftRecordCurrentWorkDurationSeconds() {
+  if (editingCraftRecord) return editingCraftRecord.durationSeconds;
   if (!craftRecordWorkStartTime) return 0;
   const endTime = craftRecordWorkEndTime || new Date().toISOString();
   return getCraftRecordDurationSecondsBetween(craftRecordWorkStartTime, endTime);
@@ -8604,16 +8595,21 @@ function getCraftRecordStarTotal(record) {
 }
 
 function getCraftRecordTotalCost(record) {
-  return toNonNegativeInteger(record?.totalCount) * toNonNegativeNumber(record?.unitCost);
+  return record.totalCount * (record.unitCost + record.toolCost);
 }
 
 function getCraftRecordTotalSales(record) {
-  return (
-    toNonNegativeInteger(record?.star0) * toNonNegativeNumber(record?.star0Sales) +
-    toNonNegativeInteger(record?.star1) * toNonNegativeNumber(record?.star1Sales) +
-    toNonNegativeInteger(record?.star2) * toNonNegativeNumber(record?.star2Sales) +
-    toNonNegativeInteger(record?.star3) * toNonNegativeNumber(record?.star3Sales)
-  );
+  return [0,1,2,3].reduce((sum, star) => {
+    const price = record[`star${star}Sales`];
+    const unit = record.deductFee && price > 0 ? getCrystalNetSale(price) : price;
+    return sum + record[`star${star}`] * unit;
+  }, 0);
+}
+
+function usableCraftRecord(r) {
+  return parseCraftRecordDate(r.date) && r.date <= formatDateAsIsoText(new Date()) &&
+    r.itemName && r.totalCount > 0 && r.totalCount === getCraftRecordStarTotal(r) &&
+    [getCraftRecordTotalCost(r), getCraftRecordTotalSales(r)].every(v => Number.isFinite(v) && Math.abs(v) <= Number.MAX_SAFE_INTEGER);
 }
 
 function getCraftRecordProfit(record) {
@@ -8663,7 +8659,7 @@ function getFilteredCraftRecords() {
     if (selectedCraftRecordItemName && record.itemName !== selectedCraftRecordItemName) return false;
     if (!startDate) return true;
     const date = parseCraftRecordDate(record.date);
-    return date && date.getTime() >= startDate.getTime();
+    return date && date >= startDate && record.date <= formatDateAsIsoText(new Date());
   });
 }
 
@@ -8702,6 +8698,12 @@ function renderCraftRecordItemFilter() {
 function summarizeCraftRecords(records) {
   return records.reduce(
     (summary, record) => {
+      if (!usableCraftRecord(record)) return summary;
+      const seconds = getCraftRecordDurationSeconds(record);
+      if (seconds > 0) {
+        summary.timedCount += record.totalCount;
+        summary.timedProfit += getCraftRecordProfit(record);
+      }
       summary.totalCount += toNonNegativeInteger(record.totalCount);
       summary.star0 += toNonNegativeInteger(record.star0);
       summary.star1 += toNonNegativeInteger(record.star1);
@@ -8713,7 +8715,7 @@ function summarizeCraftRecords(records) {
       summary.durationSeconds += getCraftRecordDurationSeconds(record);
       return summary;
     },
-    { totalCount: 0, star0: 0, star1: 0, star2: 0, star3: 0, totalSales: 0, totalCost: 0, profit: 0, durationSeconds: 0 }
+    { timedProfit: 0, timedCount: 0, totalCount: 0, star0: 0, star1: 0, star2: 0, star3: 0, totalSales: 0, totalCost: 0, profit: 0, durationSeconds: 0 }
   );
 }
 
@@ -8738,6 +8740,8 @@ function getCraftRecordFormRecord() {
     star2: craftRecordStar2Input?.value,
     star3: craftRecordStar3Input?.value,
     unitCost: craftRecordCostInput?.value,
+    toolCost: recordTool?.value,
+    deductFee: recordFee?.checked,
     star0Sales: craftRecordStar0SalesInput?.value,
     star1Sales: craftRecordStar1SalesInput?.value,
     star2Sales: craftRecordStar2SalesInput?.value,
@@ -8754,6 +8758,10 @@ function updateCraftRecordWorkTimeStatus() {
   const durationSeconds = getCraftRecordCurrentWorkDurationSeconds();
   const formRecord = getCraftRecordFormRecord();
   const profit = getCraftRecordProfit(formRecord);
+  if (editingCraftRecord) {
+    craftRecordWorkTimeStatus.textContent = `編集中・作業時間は保持されます（${formatCraftRecordDuration(durationSeconds)}）`;
+    return;
+  }
   const startLabel = craftRecordWorkStartTime ? `開始 ${formatCraftRecordTimeLabel(craftRecordWorkStartTime)}` : "開始 -";
   const endLabel = craftRecordWorkEndTime ? `終了 ${formatCraftRecordTimeLabel(craftRecordWorkEndTime)}` : "終了 -";
   craftRecordWorkTimeStatus.textContent = `作業時間：${formatCraftRecordDuration(durationSeconds)} / 1個あたり：${formatCraftRecordSecondsPerItem(durationSeconds, formRecord.totalCount)} / 30分利益：${formatCraftRecordProfitRate(profit, durationSeconds, 30)} / 時給換算：${formatCraftRecordProfitRate(profit, durationSeconds, 60)}（${startLabel} / ${endLabel}）`;
@@ -8840,9 +8848,9 @@ function renderCraftRecordTodaySummary() {
         <section class="card craft-record-summary-card"><span>今日の総売上</span><strong>${formatGold(summary.totalSales)}</strong></section>
         <section class="card craft-record-summary-card"><span>今日の総原価</span><strong>${formatGold(summary.totalCost)}</strong></section>
         <section class="card craft-record-summary-card"><span>今日の作業時間</span><strong>${formatCraftRecordDuration(summary.durationSeconds)}</strong></section>
-        <section class="card craft-record-summary-card"><span>今日の30分利益</span><strong>${formatCraftRecordProfitRate(summary.profit, summary.durationSeconds, 30)}</strong></section>
-        <section class="card craft-record-summary-card"><span>今日の時給換算</span><strong>${formatCraftRecordProfitRate(summary.profit, summary.durationSeconds, 60)}</strong></section>
-        <section class="card craft-record-summary-card"><span>今日の1個あたり</span><strong>${formatCraftRecordSecondsPerItem(summary.durationSeconds, summary.totalCount)}</strong></section>
+        <section class="card craft-record-summary-card"><span>今日の30分利益</span><strong>${formatCraftRecordProfitRate(summary.timedProfit, summary.durationSeconds, 30)}</strong></section>
+        <section class="card craft-record-summary-card"><span>今日の時給換算</span><strong>${formatCraftRecordProfitRate(summary.timedProfit, summary.durationSeconds, 60)}</strong></section>
+        <section class="card craft-record-summary-card"><span>今日の1個あたり</span><strong>${formatCraftRecordSecondsPerItem(summary.durationSeconds, summary.timedCount)}</strong></section>
       </div>
     </section>
   `;
@@ -8886,8 +8894,8 @@ function renderCraftRecordDailySummary(records) {
           <div class="craft-record-card-money">
             <strong>純利益 ${formatGold(summary.profit)}</strong>
             <span>作業時間 ${formatCraftRecordDuration(summary.durationSeconds)}</span>
-            <span>30分利益 ${formatCraftRecordProfitRate(summary.profit, summary.durationSeconds, 30)}</span>
-            <span>時給換算 ${formatCraftRecordProfitRate(summary.profit, summary.durationSeconds, 60)}</span>
+            <span>30分利益 ${formatCraftRecordProfitRate(summary.timedProfit, summary.durationSeconds, 30)}</span>
+            <span>時給換算 ${formatCraftRecordProfitRate(summary.timedProfit, summary.durationSeconds, 60)}</span>
           </div>
         </article>
       `;
@@ -8913,10 +8921,11 @@ function updateCraftRecordWarning() {
 }
 
 function buildCraftRecordFromForm() {
-  const startTime = craftRecordWorkStartTime;
-  const endTime = craftRecordWorkEndTime || (craftRecordWorkStartTime ? new Date().toISOString() : "");
+  const startTime = editingCraftRecord?.startTime || craftRecordWorkStartTime;
+  const endTime = editingCraftRecord?.endTime || craftRecordWorkEndTime || (craftRecordWorkStartTime ? new Date().toISOString() : "");
   return normalizeCraftRecord({
-    id: createRecordId("craft-record"),
+    id: editingCraftRecord?.id || createRecordId("craft-record"),
+    createdAt: editingCraftRecord?.createdAt,
     date: craftRecordDateInput?.value,
     itemName: craftRecordItemInput?.value,
     totalCount: craftRecordTotalInput?.value,
@@ -8925,18 +8934,62 @@ function buildCraftRecordFromForm() {
     star2: craftRecordStar2Input?.value,
     star3: craftRecordStar3Input?.value,
     unitCost: craftRecordCostInput?.value,
+    toolCost: recordTool?.value,
+    deductFee: recordFee?.checked,
     star0Sales: craftRecordStar0SalesInput?.value,
     star1Sales: craftRecordStar1SalesInput?.value,
     star2Sales: craftRecordStar2SalesInput?.value,
     star3Sales: craftRecordStar3SalesInput?.value,
     startTime,
     endTime,
-    durationSeconds: getCraftRecordDurationSecondsBetween(startTime, endTime),
+    durationSeconds: editingCraftRecord?.durationSeconds ?? getCraftRecordDurationSecondsBetween(startTime, endTime),
     memo: craftRecordMemoInput?.value,
   });
 }
 
+function syncRecordCount() {
+  craftRecordTotalInput.value = String([craftRecordStar0Input,craftRecordStar1Input,craftRecordStar2Input,craftRecordStar3Input]
+    .reduce((n, field) => n + toNonNegativeInteger(field.value), 0));
+}
+
+function setRecordMode(record) {
+  editingCraftRecord = record;
+  craftRecordSubmitButton.textContent = record ? "変更を保存" : "記録する";
+  if (recordCancel) recordCancel.hidden = !record;
+  if (recordReuse) recordReuse.hidden = !!record || !previousCraftRecord;
+  [craftRecordWorkStartButton,craftRecordWorkEndButton,craftRecordImportButton,craftRecordClearButton]
+    .forEach(button => button.disabled = !!record);
+}
+
+function fillRecord(record, reuse = false) {
+  if (!record || !recordFee || !recordTool) return;
+  if (!reuse) {
+    if (craftRecordWorkStartTime || editingCraftRecord || craftRecordTotalInput.valueAsNumber || craftRecordItemInput.value || craftRecordMemoInput.value) {
+      if (!window.confirm("入力中の内容を破棄して、選んだ記録を編集しますか？")) return;
+    }
+    clearCraftRecordForm();
+    setRecordMode(record);
+    craftRecordDateInput.value = record.date;
+    craftRecordMemoInput.value = record.memo;
+    [craftRecordStar0Input,craftRecordStar1Input,craftRecordStar2Input,craftRecordStar3Input]
+      .forEach((field,i) => field.value = record[`star${i}`]);
+    syncRecordCount();
+  } else if (craftRecordItemInput.value && !window.confirm("商材名・単価・道具代・手数料設定を前回の内容に置き換えますか？")) return;
+  craftRecordItemInput.value = record.itemName;
+  craftRecordCostInput.value = record.unitCost;
+  recordTool.value = record.toolCost;
+  recordFee.checked = record.deductFee;
+  [craftRecordStar0SalesInput,craftRecordStar1SalesInput,craftRecordStar2SalesInput,craftRecordStar3SalesInput]
+    .forEach((field,i) => field.value = record[`star${i}Sales`]);
+  updateCraftRecordWarning();
+  updateCraftRecordWorkTimeStatus();
+  craftRecordForm.scrollIntoView({block:"center"});
+}
+
 function clearCraftRecordForm() {
+  setRecordMode(null);
+  if (recordTool) recordTool.value = "0";
+  if (recordFee) recordFee.checked = false;
   if (craftRecordDateInput) craftRecordDateInput.value = formatDateAsIsoText(new Date());
   if (craftRecordItemInput) craftRecordItemInput.value = "";
   [
@@ -8970,10 +9023,13 @@ function renderCraftRecords() {
   renderCraftRecordItemFilter();
   updateCraftRecordWarning();
   updateCraftRecordWorkTimeStatus();
-  const filteredRecords = getFilteredCraftRecords();
+  const filteredRecords = getFilteredCraftRecords().filter(usableCraftRecord);
+  const excluded = craftRecords.filter(r => !usableCraftRecord(r));
   const summary = summarizeCraftRecords(filteredRecords);
   const avgProfit = summary.totalCount > 0 ? summary.profit / summary.totalCount : 0;
   craftRecordSummaryWrap.innerHTML = `
+    <small>時給・30分利益・作成時間は計測分のみ（${summary.timedCount}個 / 全${summary.totalCount}個）。</small>
+    ${excluded.length ? `<p class="craft-record-card-warning">要確認の記録が${excluded.length}件あります。集計から除外しています。「全期間」で編集できます。</p>` : ""}
     <div class="craft-record-summary-grid">
       <section class="card craft-record-summary-card is-primary"><span>総作成数</span><strong>${summary.totalCount.toLocaleString("ja-JP")}</strong></section>
       <section class="card craft-record-summary-card is-primary"><span>星3率</span><strong>${formatPercent(summary.star3, summary.totalCount)}</strong></section>
@@ -8985,9 +9041,9 @@ function renderCraftRecords() {
       <section class="card craft-record-summary-card"><span>総原価</span><strong>${formatGold(summary.totalCost)}</strong></section>
       <section class="card craft-record-summary-card"><span>平均利益/個</span><strong>${formatGold(avgProfit)}</strong></section>
       <section class="card craft-record-summary-card"><span>作業時間</span><strong>${formatCraftRecordDuration(summary.durationSeconds)}</strong></section>
-      <section class="card craft-record-summary-card"><span>30分利益</span><strong>${formatCraftRecordProfitRate(summary.profit, summary.durationSeconds, 30)}</strong></section>
-      <section class="card craft-record-summary-card"><span>時給換算</span><strong>${formatCraftRecordProfitRate(summary.profit, summary.durationSeconds, 60)}</strong></section>
-      <section class="card craft-record-summary-card"><span>1個あたり作成時間</span><strong>${formatCraftRecordSecondsPerItem(summary.durationSeconds, summary.totalCount)}</strong></section>
+      <section class="card craft-record-summary-card"><span>30分利益</span><strong>${formatCraftRecordProfitRate(summary.timedProfit, summary.durationSeconds, 30)}</strong></section>
+      <section class="card craft-record-summary-card"><span>時給換算</span><strong>${formatCraftRecordProfitRate(summary.timedProfit, summary.durationSeconds, 60)}</strong></section>
+      <section class="card craft-record-summary-card"><span>1個あたり作成時間</span><strong>${formatCraftRecordSecondsPerItem(summary.durationSeconds, summary.timedCount)}</strong></section>
     </div>
   `;
   renderCraftRecordTodaySummary();
@@ -9001,7 +9057,7 @@ function renderCraftRecords() {
   if (craftRecordListSortSelect && craftRecordListSortSelect.value !== selectedCraftRecordListSort) {
     craftRecordListSortSelect.value = selectedCraftRecordListSort;
   }
-  const visibleListRecords = getVisibleCraftRecordListRecords(filteredRecords);
+  const visibleListRecords = getVisibleCraftRecordListRecords(getFilteredCraftRecords());
   if (visibleListRecords.length === 0) {
     craftRecordListWrap.innerHTML = `<p class="card craft-record-empty">この条件の職人記録はまだありません。</p>`;
     return;
@@ -9011,7 +9067,7 @@ function renderCraftRecords() {
       ${visibleListRecords
         .map((record) => {
           const starTotal = getCraftRecordStarTotal(record);
-          const hasMismatch = starTotal !== toNonNegativeInteger(record.totalCount);
+          const hasMismatch = !usableCraftRecord(record);
           const totalCost = getCraftRecordTotalCost(record);
           const totalSales = getCraftRecordTotalSales(record);
           const durationSeconds = getCraftRecordDurationSeconds(record);
@@ -9022,7 +9078,10 @@ function renderCraftRecords() {
                   <p class="craft-record-date">${escapeHtml(record.date)}</p>
                   <h3>${escapeHtml(record.itemName)}</h3>
                 </div>
-                <button type="button" class="craft-record-delete-button" data-craft-record-delete-id="${escapeHtml(record.id)}">削除</button>
+                <div class="craft-record-actions">
+                  <button type="button" data-edit-record="${escapeHtml(record.id)}">編集</button>
+                  <button type="button" class="craft-record-delete-button" data-craft-record-delete-id="${escapeHtml(record.id)}">削除</button>
+                </div>
               </div>
               <div class="craft-record-card-stats">
                 <span>作成 ${toNonNegativeInteger(record.totalCount).toLocaleString("ja-JP")}</span>
@@ -9032,20 +9091,22 @@ function renderCraftRecords() {
                 <span>☆0 ${toNonNegativeInteger(record.star0)}</span>
               </div>
               <div class="craft-record-card-money">
-                <span>原価 ${formatGold(record.unitCost)}</span>
-                <span>星0売上 ${formatGold(record.star0Sales)}</span>
-                <span>星1売上 ${formatGold(record.star1Sales)}</span>
-                <span>星2売上 ${formatGold(record.star2Sales)}</span>
-                <span>星3売上 ${formatGold(record.star3Sales)}</span>
-                <span>総原価 ${formatGold(totalCost)}</span>
+                <span>原価/個 ${formatGold(record.unitCost)}</span>
+                <span>道具代/個 ${formatGold(record.toolCost)}</span>
+                <span>${record.deductFee ? "手数料を控除" : "入力額を使用"}</span>
+                <span>星0単価 ${formatGold(record.star0Sales)}</span>
+                <span>星1単価 ${formatGold(record.star1Sales)}</span>
+                <span>星2単価 ${formatGold(record.star2Sales)}</span>
+                <span>星3単価 ${formatGold(record.star3Sales)}</span>
+                ${hasMismatch ? "" : `<span>総原価 ${formatGold(totalCost)}</span>
                 <span>総売上 ${formatGold(totalSales)}</span>
                 <strong>総利益 ${formatGold(getCraftRecordProfit(record))}</strong>
                 <span>作業時間 ${formatCraftRecordDuration(durationSeconds)}</span>
                 <span>30分利益 ${formatCraftRecordProfitRate(getCraftRecordProfit(record), durationSeconds, 30)}</span>
                 <span>時給換算 ${formatCraftRecordProfitRate(getCraftRecordProfit(record), durationSeconds, 60)}</span>
-                <span>1個あたり ${formatCraftRecordSecondsPerItem(durationSeconds, record.totalCount)}</span>
+                <span>1個あたり ${formatCraftRecordSecondsPerItem(durationSeconds, record.totalCount)}</span>`}
               </div>
-              ${hasMismatch ? `<p class="craft-record-card-warning">作成数と星合計が一致していません（星合計: ${starTotal}）。</p>` : ""}
+              ${hasMismatch ? `<p class="craft-record-card-warning">集計対象外です。日付・金額・作成数を確認してください（星合計: ${starTotal}）。</p>` : ""}
               ${record.memo ? `<p class="craft-record-card-memo">${escapeHtml(record.memo)}</p>` : ""}
             </article>
           `;
@@ -9056,7 +9117,7 @@ function renderCraftRecords() {
 }
 
 function exportCraftRecordsCsv() {
-  const headers = ["id", "date", "item_name", "total_count", "star0", "star1", "star2", "star3", "unit_cost", "star0_sales", "star1_sales", "star2_sales", "star3_sales", "start_time", "end_time", "duration_seconds", "memo", "created_at"];
+  const headers = ["id", "date", "item_name", "total_count", "star0", "star1", "star2", "star3", "unit_cost", "star0_sales", "star1_sales", "star2_sales", "star3_sales", "start_time", "end_time", "duration_seconds", "memo", "created_at", "tool_cost", "deduct_fee"];
   const lines = [headers.join(",")];
   craftRecords.forEach((record) => {
     lines.push(
@@ -9079,6 +9140,8 @@ function exportCraftRecordsCsv() {
         getCraftRecordDurationSeconds(record),
         record.memo,
         record.createdAt,
+        record.toolCost,
+        record.deductFee ? 1 : 0,
       ]
         .map(escapeCsvValue)
         .join(",")
@@ -9093,14 +9156,39 @@ function exportCraftRecordsCsv() {
 }
 
 function parseCraftRecordsCsv(text) {
-  const lines = String(text || "").replace(/^\uFEFF/, "").split(/\r?\n/).filter((line) => line.trim() !== "");
-  if (lines.length <= 1) return [];
-  const headers = parseCsvLine(lines[0]).map((header) => String(header || "").trim());
-  const getIndex = (name) => headers.indexOf(name);
-  return lines
-    .slice(1)
-    .map((line) => parseCsvLine(line))
-    .map((row) =>
+  const lines = [];
+  let quoted = false, line = "";
+  for (const ch of text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n") + "\n") {
+    if (ch === '"') quoted = !quoted;
+    if (!quoted && ch === "\n") {
+      if (line.trim()) lines.push(parseCsvLine(line));
+      line = "";
+    } else line += ch;
+  }
+  if (quoted || lines.length < 2) throw new Error("CSVの形式を確認してください。");
+  const headers = lines.shift();
+  const getIndex = name => headers.indexOf(name);
+  const required = ["date","item_name","total_count","star0","star1","star2","star3"];
+  if (required.some(x => !headers.includes(x)) || new Set(headers).size !== headers.length ||
+      !["unit_cost","total_cost"].some(x => headers.includes(x)) ||
+      !(["unit_sales","total_sales"].some(x => headers.includes(x)) || [0,1,2,3].every(i => headers.includes(`star${i}_sales`))))
+    throw new Error("職人記録のCSVを選んでください。");
+  const ids = new Set();
+  for (const row of lines) {
+    const id = row[getIndex("id")];
+    if (row.length !== headers.length || !parseCraftRecordDate(row[getIndex("date")]) || !row[getIndex("item_name")] ||
+        (id && ids.has(id)) || !["0","1","true","false",""].includes(row[getIndex("deduct_fee")] || ""))
+      throw new Error("CSVに不正な行があります。");
+    if (id) ids.add(id);
+    headers.forEach((name,i) => {
+      if (/^(total_count|star[0-3]|duration_seconds|.*_cost|.*_sales)$/.test(name)) {
+        const n = Number(row[i]);
+        if (!Number.isFinite(n) || n < 0 || n > Number.MAX_SAFE_INTEGER ||
+          (/^(total_count|star[0-3]|duration_seconds)$/.test(name) && !Number.isInteger(n))) throw new Error("数値が不正です。");
+      }
+    });
+  }
+  return lines.map(row =>
       normalizeCraftRecord({
         id: row[getIndex("id")] || createRecordId("craft-record"),
         date: row[getIndex("date")],
@@ -9111,6 +9199,8 @@ function parseCraftRecordsCsv(text) {
         star2: row[getIndex("star2")],
         star3: row[getIndex("star3")],
         unitCost: row[getIndex("unit_cost")],
+        toolCost: row[getIndex("tool_cost")],
+        deductFee: row[getIndex("deduct_fee")],
         star0Sales: row[getIndex("star0_sales")],
         star1Sales: row[getIndex("star1_sales")],
         star2Sales: row[getIndex("star2_sales")],
@@ -9130,9 +9220,12 @@ function parseCraftRecordsCsv(text) {
 
 function mergeCraftRecords(importedRecords) {
   const byId = new Map(craftRecords.map((record) => [record.id, record]));
+  const conflicts = importedRecords.filter(r => byId.has(r.id) && JSON.stringify(byId.get(r.id)) !== JSON.stringify(r)).length;
+  if (conflicts && !window.confirm(`保存済みの${conflicts}件をCSVの内容で上書きしますか？`)) return false;
+  const previous = craftRecords;
   importedRecords.forEach((record) => byId.set(record.id, record));
   craftRecords = Array.from(byId.values());
-  saveCraftRecords();
+  try { saveCraftRecords(); } catch (error) { craftRecords = previous; throw error; }
   renderCraftRecords();
 }
 
@@ -15833,6 +15926,11 @@ if (crystalSimulatorWrap) {
       return;
     }
     if (!event.target.matches("[data-crystal-field]")) return;
+    if (event.target.dataset.crystalField === "crystalUnitPrice") {
+      crystalPriceManual = true;
+      const hint = event.target.closest("label")?.querySelector("small");
+      if (hint) hint.textContent = "手入力";
+    }
     if (String(event.target.dataset.crystalField || "") === "materialCost") {
       isCrystalCraftMaterialCostManual = true;
     }
@@ -15842,6 +15940,13 @@ if (crystalSimulatorWrap) {
   crystalSimulatorWrap.addEventListener("change", (event) => {
     const target = event.target;
     if (!(target instanceof HTMLElement)) return;
+    if (target.matches("[data-roll]")) {
+      crystalSimulatorState.rolls[Number(target.dataset.roll)] = target.value;
+      resetCrystalCountToEstimate();
+      crystalSimulatorWrap.querySelector('[data-crystal-field="crystalCount"]').value = crystalSimulatorState.crystalCount;
+      renderCrystalSimulatorResult();
+      return;
+    }
     if (!target.matches("[data-crystal-field]")) return;
     const fieldName = String(target.dataset.crystalField || "");
 
@@ -15877,7 +15982,7 @@ if (crystalSimulatorWrap) {
 
     if (fieldName === "star") {
       collectCrystalSimulatorFormValues();
-      applyCrystalAutoPrices({ forcePurchase: activeCrystalSimulatorTab !== "buy" });
+      applyCrystalAutoPrices();
       resetCrystalCountToEstimate();
       renderCrystalSimulator();
       return;
@@ -15888,7 +15993,6 @@ if (crystalSimulatorWrap) {
       isCrystalCraftMaterialCostManual = true;
     }
     if (fieldName === "alchemyRecipeId") {
-      resetCrystalCountToEstimate();
       renderCrystalSimulator();
       return;
     }
@@ -15899,6 +16003,12 @@ if (crystalSimulatorWrap) {
     const target = event.target;
     if (!(target instanceof Element)) return;
 
+    if (target.closest("[data-estimate]")) {
+      resetCrystalCountToEstimate();
+      crystalSimulatorWrap.querySelector('[data-crystal-field="crystalCount"]').value = crystalSimulatorState.crystalCount;
+      renderCrystalSimulatorResult();
+      return;
+    }
     const tabButton = target.closest("[data-crystal-tab]");
     if (tabButton instanceof HTMLElement) {
       switchCrystalSimulatorTab(String(tabButton.dataset.crystalTab || ""));
@@ -15951,6 +16061,13 @@ if (crystalSimulatorWrap) {
 }
 
 if (craftRecordForm) {
+  craftRecordDateInput.max = formatDateAsIsoText(new Date());
+  craftRecordDateInput.addEventListener("focus", () => craftRecordDateInput.max = formatDateAsIsoText(new Date()));
+  recordCancel?.addEventListener("click", () => { clearCraftRecordForm(); updateCraftRecordWarning(); });
+  recordReuse?.addEventListener("click", () => fillRecord(previousCraftRecord,true));
+  [craftRecordStar0Input,craftRecordStar1Input,craftRecordStar2Input,craftRecordStar3Input].forEach(field =>
+    field.addEventListener("input", () => { craftRecordCountHistory = []; syncRecordCount(); }));
+  [recordTool,recordFee].filter(Boolean).forEach(field => field.addEventListener("input", updateCraftRecordWorkTimeStatus));
   craftRecordForm.addEventListener("submit", (event) => {
     event.preventDefault();
     const record = buildCraftRecordFromForm();
@@ -15958,9 +16075,22 @@ if (craftRecordForm) {
       if (craftRecordWarning) craftRecordWarning.textContent = "日付と商材名を入力してください。";
       return;
     }
-    updateCraftRecordWarning();
-    craftRecords = [record, ...craftRecords];
-    saveCraftRecords();
+    if (!updateCraftRecordWarning() || !usableCraftRecord(record)) {
+      craftRecordWarning.textContent = "今日までの日付と、正しい星別個数（計1個以上）・金額を入力してください。";
+      return;
+    }
+    const previous = craftRecords;
+    craftRecords = editingCraftRecord
+      ? craftRecords.map(r => r.id === record.id ? record : r)
+      : [record, ...craftRecords];
+    try {
+      saveCraftRecords();
+    } catch {
+      craftRecords = previous;
+      craftRecordWarning.textContent = "保存に失敗しました。ブラウザの空き容量を確認してください。";
+      return;
+    }
+    previousCraftRecord = record;
     clearCraftRecordForm();
     renderCraftRecords();
   });
@@ -16001,6 +16131,7 @@ if (craftRecordResetCountButton) {
 
 if (craftRecordWorkStartButton) {
   craftRecordWorkStartButton.addEventListener("click", () => {
+    if (craftRecordWorkStartTime && !window.confirm("作業時間をリセットして計測し直しますか？")) return;
     craftRecordWorkStartTime = new Date().toISOString();
     craftRecordWorkEndTime = "";
     if (craftRecordDateInput && !craftRecordDateInput.value) craftRecordDateInput.value = formatDateAsIsoText(new Date());
@@ -16015,6 +16146,7 @@ if (craftRecordWorkEndButton) {
       if (craftRecordWarning) craftRecordWarning.textContent = "先に作業開始を押してください。";
       return;
     }
+    if (craftRecordWorkEndTime) return;
     craftRecordWorkEndTime = new Date().toISOString();
     setCraftRecordTimerActive(false);
     updateCraftRecordWorkTimeStatus();
@@ -16060,9 +16192,14 @@ if (craftRecordListWrap) {
   craftRecordListWrap.addEventListener("click", (event) => {
     const target = event.target;
     if (!(target instanceof Element)) return;
+    const edit = target.closest("[data-edit-record]");
+    if (edit) return fillRecord(craftRecords.find(r => r.id === edit.dataset.editRecord));
     const deleteButton = target.closest("[data-craft-record-delete-id]");
     if (!(deleteButton instanceof HTMLElement)) return;
     const targetId = String(deleteButton.dataset.craftRecordDeleteId || "");
+    if (!window.confirm("この記録を削除しますか？")) return;
+    if (targetId === editingCraftRecord?.id) clearCraftRecordForm();
+    if (targetId === previousCraftRecord?.id) { previousCraftRecord = null; if (recordReuse) recordReuse.hidden = true; }
     craftRecords = craftRecords.filter((record) => record.id !== targetId);
     saveCraftRecords();
     renderCraftRecords();
@@ -16084,7 +16221,7 @@ if (craftRecordImportInput) {
     try {
       const text = await file.text();
       const importedRecords = parseCraftRecordsCsv(text);
-      mergeCraftRecords(importedRecords);
+      if (mergeCraftRecords(importedRecords) === false) return;
       if (craftRecordWarning) craftRecordWarning.textContent = `${importedRecords.length}件を読み込みました。`;
     } catch (error) {
       console.error("職人記録CSVの読み込みに失敗しました", error);
@@ -16100,6 +16237,8 @@ if (craftRecordClearButton) {
     if (!craftRecords.length) return;
     if (!window.confirm("職人記録をすべて削除します。よろしいですか？")) return;
     craftRecords = [];
+    previousCraftRecord = null;
+    if (recordReuse) recordReuse.hidden = true;
     saveCraftRecords();
     renderCraftRecords();
   });
